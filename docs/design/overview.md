@@ -1,6 +1,13 @@
-# pawse 설계 개요 (초안)
+# pawgeun 설계 개요 (초안)
 
-> pawse — 잠시 멈춰 함께했던 순간을 돌아본다.
+> 포근 (pawgeun) = Paw(발바닥) + 우리말 '포근하다'를 함께 담은 이름.
+> - Paw 🐾: 반려동물의 작은 발. 서비스의 주인공을 뜻한다.
+> - 포근하다: 소리 내어 읽으면 '따뜻하고 아늑하다'는 우리말이 된다.
+>
+> "작은 발이 머무는 곳, 늘 곁에서 포근하게"
+>
+> 🐾 반려동물과 보호자의 하루를 포근하게 잇는 서비스, 포근입니다.
+>
 > 반려동물과 이별했거나 이별을 준비하는 사람을 위한 앱.
 
 상태: **확정** (2026-11-12). 결정 사항은 맨 아래 6절 참고.
@@ -13,7 +20,7 @@
 | 서버 | Spring Boot 4.1.2, Java 21, Gradle |
 | DB | PostgreSQL 17 (로컬은 `compose.yaml`, 포트 54321) |
 | 클라이언트 | Flutter 모바일 앱 (서버는 화면 없이 REST API만 제공) |
-| 패키지 | `org.example.pawse` |
+| 패키지 | `org.example.pawgeun` |
 
 ```
 Flutter 앱 ──REST──▶ Spring Boot ──▶ PostgreSQL
@@ -26,8 +33,9 @@ Flutter 앱 ──REST──▶ Spring Boot ──▶ PostgreSQL
 패키지는 기능(도메인) 단위로 나눈다.
 
 ```
-org.example.pawse
-├── member      회원, 인증
+org.example.pawgeun
+├── member      회원
+├── auth        로그인, JWT, 보안 설정
 ├── pet         반려동물 프로필, 페르소나 재료
 ├── album       사진, 타임라인
 ├── avatar      픽셀 아바타, 의상
