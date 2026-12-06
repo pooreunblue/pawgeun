@@ -133,7 +133,7 @@ http
 .requestMatchers("/api/auth/**").permitAll()   // 설정 단계에서 IllegalStateException → 서버가 아예 안 뜬다
 ```
 
-순서 원리대로라면 "뒤 규칙은 영영 안 쓰인다"가 되겠지만, Spring Security(6.x)는 이 실수를 아예 허용하지 않는다. `anyRequest()` 뒤에 `requestMatchers`를 적으면 요청이 들어오기도 전에, **애플리케이션 시작 단계**에서 `IllegalStateException`("Can't configure requestMatchers after anyRequest")을 던져 서버가 뜨지 않는다. 조용히 틀리는 대신 시작부터 크게 실패하게 해 둔 것이다.
+순서 원리대로라면 "뒤 규칙은 영영 안 쓰인다"가 되겠지만, Spring Security 6부터(이 프로젝트는 7.1)는 이 실수를 아예 허용하지 않는다. `anyRequest()` 뒤에 `requestMatchers`를 적으면 요청이 들어오기도 전에, **애플리케이션 시작 단계**에서 `IllegalStateException`("Can't configure requestMatchers after anyRequest")을 던져 서버가 뜨지 않는다. 조용히 틀리는 대신 시작부터 크게 실패하게 해 둔 것이다.
 
 그래서 `anyRequest()`는 항상 **마지막**에 둔다. "그 밖의 모든 경우"니까. 다만 `requestMatchers`끼리의 순서 실수(예: 넓은 `/api/**`를 좁은 `/api/auth/**`보다 먼저 적기)는 오류 없이 그대로 동작하므로 직접 조심해야 한다.
 
