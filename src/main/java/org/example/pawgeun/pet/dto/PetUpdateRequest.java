@@ -1,0 +1,30 @@
+package org.example.pawgeun.pet.dto;
+
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+
+/**
+ * 부분 수정. 보내지 않은(null) 필드는 그대로 둔다.
+ * - breed: 빈 문자열("")을 보내면 지운다.
+ * - passedDate: null로는 지울 수 없다. 이별 날짜를 취소하려면 clearPassedDate: true.
+ * 종(species)은 바꿀 수 없다. 이후 단계에서 아바타와 월드가 종에 묶이기 때문이다.
+ */
+public record PetUpdateRequest(
+        // @NotBlank는 null도 거부하므로 쓸 수 없다. "보냈다면 공백만은 안 된다"를 정규식으로 표현한다.
+        @Size(max = 20) @Pattern(regexp = "(?s).*\\S.*", message = "공백만으로는 이름을 지을 수 없습니다.")
+        String name,
+
+        @Size(max = 30)
+        String breed,
+
+        LocalDate birthDate,
+        LocalDate adoptedDate,
+        LocalDate passedDate,
+        Boolean clearPassedDate
+) {
+
+    public boolean shouldClearPassedDate() {
+        return Boolean.TRUE.equals(clearPassedDate);
+    }
+}

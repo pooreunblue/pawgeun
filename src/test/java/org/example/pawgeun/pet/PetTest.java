@@ -1,0 +1,109 @@
+package org.example.pawgeun.pet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.LocalDate;
+import org.example.pawgeun.global.exception.BusinessException;
+import org.example.pawgeun.pet.domain.Pet;
+import org.example.pawgeun.pet.domain.PetStatus;
+import org.example.pawgeun.pet.domain.Species;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 엔티티 규칙(날짜 검증, 상태 전환)만 확인하는 순수 단위 테스트. 스프링도 DB도 띄우지 않는다.
+ * "오늘"을 인자로 받으므로 날짜를 고정해 언제 돌려도 같은 결과가 나온다.
+ */
+class PetTest {
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 11, 26);
+    private static final Species DOG = new Species("DOG", "강아지");
+
+    private Pet pet(LocalDate birth, LocalDate adopted, LocalDate passed) {
+        return new Pet(null, DOG, " 뭉치 ", "", birth, adopted, passed, TODAY);
+    }
+
+    @Test
+    void 이별_날짜가_없으면_TOGETHER_있으면_PASSED() {
+        assertThat(pet(null, null, null).getStatus()).isEqualTo(PetStatus.TOGETHER);
+        assertThat(pet(null, null, TODAY).getStatus()).isEqualTo(PetStatus.PASSED);
+    }
+
+    @Test
+    void 이름은_앞뒤_공백을_떼고_빈_품종은_null로_저장한다() {
+        Pet pet = pet(null, null, null);
+
+        assertThat(pet.getName()).isEqualTo("뭉치");
+        assertThat(pet.getBreed()).isNull();
+    }
+
+    @Test
+    void 미래_날짜는_거부한다() {
+        assertThatThrownBy(() -> pet(TODAY.plusDays(1), null, null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("birthDate");
+    }
+
+    @Test
+    void 오늘은_허용한다() {
+        Pet pet = pet(TODAY, TODAY, TODAY);
+
+        assertThat(pet.getPassedDate()).isEqualTo(TODAY);
+    }
+
+    @Test
+    void 입양일이_생일보다_앞서면_거부한다() {
+        assertThatThrownBy(() -> pet(LocalDate.of(2020, 5, 1), LocalDate.of(2020, 4, 30), null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("adoptedDate");
+    }
+
+    @Test
+    void 이별_날짜가_입양일보다_앞서면_거부한다() {
+        assertThatThrownBy(() -> pet(null, LocalDate.of(2020, 5, 1), LocalDate.of(2020, 4, 30)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("passedDate");
+    }
+
+    @Test
+    void 이별_날짜를_넣으면_PASSED_취소하면_TOGETHER() {
+        Pet pet = pet(LocalDate.of(2015, 1, 1), null, null);
+
+        pet.update(null, null, null, null, LocalDate.of(2026, 1, 1), false, TODAY);
+        assertThat(pet.getStatus()).isEqualTo(PetStatus.PASSED);
+
+        pet.update(null, null, null, null, null, true, TODAY);
+        assertThat(pet.getStatus()).isEqualTo(PetStatus.TOGETHER);
+        assertThat(pet.getPassedDate()).isNull();
+    }
+
+    @Test
+    void 보내지_않은_필드는_그대로_둔다() {
+        Pet pet = new Pet(null, DOG, "뭉치", "진돗개", LocalDate.of(2015, 1, 1), null, null, TODAY);
+
+        pet.update("몽이", null, null, null, null, false, TODAY);
+
+        assertThat(pet.getName()).isEqualTo("몽이");
+        assertThat(pet.getBreed()).isEqualTo("진돗개");
+        assertThat(pet.getBirthDate()).isEqualTo(LocalDate.of(2015, 1, 1));
+    }
+
+    @Test
+    void 수정_후의_날짜_조합도_검증한다() {
+        Pet pet = pet(null, LocalDate.of(2020, 5, 1), null);
+
+        // 생일만 보냈지만, 기존 입양일보다 늦으므로 거부해야 한다.
+        assertThatThrownBy(() -> pet.update(null, null, LocalDate.of(2021, 1, 1), null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("adoptedDate");
+    }
+
+    @Test
+    void 이별_날짜와_취소_플래그를_함께_보내면_거부한다() {
+        Pet pet = pet(null, null, null);
+
+        assertThatThrownBy(() -> pet.update(null, null, null, null, TODAY, true, TODAY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("clearPassedDate");
+    }
+}
