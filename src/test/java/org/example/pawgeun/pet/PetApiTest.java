@@ -280,6 +280,43 @@ class PetApiTest {
                 .andExpect(jsonPath("$.name").value("뭉치"));
     }
 
+    /** 줄바꿈·탭 같은 제어 문자는 DTO 단계(메시지가 "필드: ..." 모양)에서 막힌다. 끝에 붙은 것도 마찬가지다. */
+    @Test
+    void 이름과_품종에_제어_문자가_있으면_등록과_수정_모두_검증_단계에서_막는다() throws Exception {
+        String token = tokenOf("a@test.com");
+        long petId = registerPet(token, "뭉치");
+
+        String[] badNames = {"코코\\n두번째", "코코\\t", "코코\\n", "a\\u0085b"};
+        for (String bad : badNames) {
+            call(post("/api/pets"), token, "{\"name\":\"" + bad + "\",\"speciesCode\":\"DOG\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value(startsWith("name: ")));
+            call(patch("/api/pets/" + petId), token, "{\"name\":\"" + bad + "\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(startsWith("name: ")));
+        }
+        call(post("/api/pets"), token, "{\"name\":\"코코\",\"breed\":\"푸들\\n\",\"speciesCode\":\"DOG\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(startsWith("breed: ")));
+        call(patch("/api/pets/" + petId), token, "{\"breed\":\"푸들\\t\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(startsWith("breed: ")));
+
+        call(get("/api/pets/" + petId), token, null)
+                .andExpect(jsonPath("$.name").value("뭉치"))
+                .andExpect(jsonPath("$.breed").value("진돗개"));
+        assertThat(petRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void 이름_중간의_일반_공백은_허용한다() throws Exception {
+        String token = tokenOf("a@test.com");
+        call(post("/api/pets"), token, "{\"name\":\"코코 두번째\",\"speciesCode\":\"DOG\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("코코 두번째"));
+    }
+
     /**
      * 등록·습관의 @NotBlank가 전각 공백을 막는다는 증거. 오류 응답은 code와 message 하나뿐이라,
      * "어디서 막혔나"는 메시지 모양으로 안다. 검증(Bean Validation)이 막으면 "필드: 메시지",

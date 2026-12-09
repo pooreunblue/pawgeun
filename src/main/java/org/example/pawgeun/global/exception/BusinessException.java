@@ -13,9 +13,12 @@ public class BusinessException extends RuntimeException {
         this.errorCode = errorCode;
     }
 
-    /** 같은 오류 코드라도 원인을 구체적으로 알려 줄 때(예: 어느 날짜가 잘못됐는지). */
+    /**
+     * 같은 오류 코드라도 원인을 구체적으로 알려 줄 때(예: 어느 날짜가 잘못됐는지).
+     * 메시지가 null이거나 공백뿐이면 응답 message가 비지 않도록 오류 코드의 기본 메시지를 쓴다.
+     */
     public BusinessException(ErrorCode errorCode, String message) {
-        super(message);
+        super(message == null || message.isBlank() ? errorCode.getMessage() : message);
         this.errorCode = errorCode;
     }
 }

@@ -47,4 +47,23 @@ class DomainPreconditionsTest {
                 .hasMessage("category는 비어 있을 수 없습니다.")
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT);
     }
+
+    @Test
+    void requireNoControlChars는_줄바꿈_탭_널_C1_제어문자를_거부한다() {
+        for (String bad : new String[] {"a\nb", "a\tb", "a\rb", "a\u0000b", "a\u0085b", "a\u007Fb", "코코\n"}) {
+            assertThatThrownBy(() -> DomainPreconditions.requireNoControlChars(bad, "name"))
+                    .as(bad)
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("name에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")
+                    .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT);
+        }
+    }
+
+    @Test
+    void requireNoControlChars는_일반_공백_전각_공백_한글_이모지_null을_통과시킨다() {
+        for (String ok : new String[] {"코코 두번째", "코\u3000코", "Coco", "뭉치\uD83D\uDC36", ""}) {
+            assertThat(DomainPreconditions.requireNoControlChars(ok, "name")).isEqualTo(ok);
+        }
+        assertThat(DomainPreconditions.requireNoControlChars(null, "name")).isNull();
+    }
 }

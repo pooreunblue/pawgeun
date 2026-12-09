@@ -16,9 +16,11 @@ public record PetUpdateRequest(
         // \P{javaWhitespace}는 Character.isWhitespace가 아닌 글자다. Pet이 쓰는 strip()과 공백 정의가 같다.
         // (\S는 ASCII 공백만 공백으로 봐서, 전각 공백 "\u3000"이 통과한 뒤 strip()으로 ""이 됐었다.)
         @Size(max = Pet.NAME_MAX_LENGTH) @Pattern(regexp = "(?s).*\\P{javaWhitespace}.*", message = "공백만으로는 이름을 지을 수 없습니다.")
+        @Pattern(regexp = Pet.NO_CONTROL_CHARS, message = "이름에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")
         String name,
 
         @Size(max = Pet.BREED_MAX_LENGTH)
+        @Pattern(regexp = Pet.NO_CONTROL_CHARS, message = "품종에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")
         String breed,
 
         LocalDate birthDate,

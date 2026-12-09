@@ -33,6 +33,13 @@ public class Pet extends BaseTimeEntity {
     public static final int NAME_MAX_LENGTH = 20;
     public static final int BREED_MAX_LENGTH = 30;
 
+    /**
+     * DTO @Pattern용 정규식: 제어 문자(Unicode Cc: 줄바꿈, 탭, 널, C1)가 없는 문자열. 엔티티의
+     * DomainPreconditions.requireNoControlChars(Character.isISOControl)와 같은 범위다.
+     * 부정 문자 클래스라 줄바꿈과도 매치되어 (?s)가 필요 없다.
+     */
+    public static final String NO_CONTROL_CHARS = "[^\\p{Cc}]*";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -116,6 +123,8 @@ public class Pet extends BaseTimeEntity {
     }
 
     private void validateDates(LocalDate today) {
+        // today는 서버가 넣는 값이다. null이면 서버 버그이므로 400이 아니라 500과 원인 이름이 남게 한다.
+        Objects.requireNonNull(today, "today");
         requireNotFuture(birthDate, "birthDate", today);
         requireNotFuture(adoptedDate, "adoptedDate", today);
         requireNotFuture(passedDate, "passedDate", today);
@@ -139,14 +148,16 @@ public class Pet extends BaseTimeEntity {
         }
     }
 
-    /** 이름: 필수, 앞뒤 공백을 떼고, 길이는 떼낸 값으로 센다. DTO를 거치지 않는 경로에서도 지켜진다. */
+    /** 이름: 필수, 제어 문자 금지, 앞뒤 공백을 떼고, 길이는 떼낸 값으로 센다. DTO를 거치지 않는 경로에서도 지켜진다. */
     private static String normalizeName(String name) {
+        DomainPreconditions.requireNoControlChars(name, "name");
         return DomainPreconditions.requireMaxLength(
                 DomainPreconditions.requireText(name, "name"), "name", NAME_MAX_LENGTH);
     }
 
-    /** 품종: 선택. 비어 있으면 null, 아니면 앞뒤 공백을 떼고 길이를 확인한다. */
+    /** 품종: 선택. 제어 문자 금지, 비어 있으면 null, 아니면 앞뒤 공백을 떼고 길이를 확인한다. */
     private static String normalizeBreed(String breed) {
+        DomainPreconditions.requireNoControlChars(breed, "breed");
         return DomainPreconditions.requireMaxLength(blankToNull(breed), "breed", BREED_MAX_LENGTH);
     }
 

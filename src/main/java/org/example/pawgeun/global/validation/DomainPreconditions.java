@@ -37,6 +37,19 @@ public final class DomainPreconditions {
         return value;
     }
 
+    /**
+     * 줄바꿈·탭·널·C1 같은 제어 문자(Unicode Cc)가 하나라도 있으면 거부한다. 이름처럼 한 줄짜리 값용이다.
+     * 일반 공백과 전각 공백은 제어 문자가 아니라 허용한다. 검사는 앞뒤 공백을 떼기 전 원본에 한다(DTO와 같은 판단).
+     * 메시지에 입력값을 되돌려 넣지 않는다(로그·응답 오염 방지). null은 통과시킨다.
+     */
+    public static String requireNoControlChars(String value, String field) {
+        if (value != null && value.chars().anyMatch(Character::isISOControl)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    field + "에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.");
+        }
+        return value;
+    }
+
     /** 최대 길이(글자 수)를 넘으면 거부한다. null은 "값 없음"이라 통과시킨다(필수 여부는 requireText가 본다). */
     public static String requireMaxLength(String value, String field, int max) {
         if (value != null && value.length() > max) {

@@ -71,7 +71,7 @@ public record PetUpdateRequest(
 눈여겨볼 점이 넷 있다.
 
 1. **`@NotBlank`를 쓰지 않았다.** 등록(`PetCreateRequest`)에서는 이름이 필수라 `@NotBlank`다. 그런데 `@NotBlank`는 null도 거부한다. PATCH에서 null은 "안 바꿈"이라는 정상적인 뜻이므로 쓸 수 없다. 대신 `@Pattern`을 썼다. Bean Validation의 `@Pattern`과 `@Size`는 **null이면 검사하지 않고 통과**시킨다. 그래서 "보냈다면 공백만은 안 된다"를 표현할 수 있다.
-2. **`(?s)`**: 정규식의 `.`은 기본적으로 줄바꿈과 맞지 않는다. `(?s)`를 붙여야 줄바꿈이 섞인 이름도 올바르게 검사한다.
+2. **`(?s)`**: 정규식의 `.`은 기본적으로 줄바꿈과 맞지 않는다. `(?s)`를 붙여야 줄바꿈이 섞인 이름도 올바르게 검사한다. 이름과 품종에는 제어 문자를 금지하는 `@Pattern(regexp = "[^\\p{Cc}]*")`도 붙어 있다. 이것은 `.`을 쓰지 않는 부정 문자 클래스라 `(?s)`가 필요 없다(10강).
 4. **`\P{javaWhitespace}`**: "공백이 아닌 글자가 하나라도 있는가"를 뜻한다. 1차 구현에서는 `\S`를 썼다. 그런데 `\S`는 ASCII 공백만 공백으로 봐서, 전각 공백(`U+3000`)만 보낸 이름이 검사를 통과한 뒤 엔티티의 `strip()`에 깎여 빈 문자열로 저장됐다. PR 리뷰에서 지적받아 고친 버그이고, 자세한 내용은 10강에서 다룬다.
 3. **`Boolean`(객체)과 `shouldClearPassedDate()`**: 안 보내면 null이다. `Boolean.TRUE.equals(...)`는 null이어도 안전하게 false를 돌려준다. `if (request.clearPassedDate())`처럼 바로 쓰면 null일 때 `NullPointerException`이 난다.
 

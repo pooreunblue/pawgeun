@@ -190,4 +190,28 @@ class PetTest {
         assertThat(Species.normalizeCode(null)).isNull();
         assertThat(new Species("cat", "고양이").getCode()).isEqualTo("CAT");
     }
+
+    @Test
+    void 이름과_품종에_제어_문자가_있으면_거부하고_중간_공백은_허용한다() {
+        Pet pet = pet(null, null, null);
+        assertThatThrownBy(() -> new Pet(OWNER, DOG, "코코\n", null, null, null, null, TODAY))
+                .isInstanceOf(BusinessException.class).hasMessage("name에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.");
+        assertThatThrownBy(() -> new Pet(OWNER, DOG, "코코", "푸들\t", null, null, null, TODAY))
+                .isInstanceOf(BusinessException.class).hasMessage("breed에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.");
+        assertThatThrownBy(() -> pet.update("a\u0085b", null, null, null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> pet.update(null, "a\nb", null, null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class);
+        assertThat(new Pet(OWNER, DOG, "코코 두번째", "토이 푸들", null, null, null, TODAY).getName())
+                .isEqualTo("코코 두번째");
+    }
+
+    @Test
+    void today가_null이면_서버_버그이므로_NullPointerException() {
+        Pet pet = pet(null, null, null);
+        assertThatThrownBy(() -> new Pet(OWNER, DOG, "뭉치", null, null, null, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("today");
+        assertThatThrownBy(() -> pet.update("새이름", null, null, null, null, false, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("today");
+    }
 }

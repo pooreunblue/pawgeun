@@ -1,6 +1,6 @@
 # 반려동물·앨범 의사결정 기록
 
-상태: 1차 확정 (2026-11-26) · 1차 리뷰 반영 확정 (2026-12-09) · 1차 리뷰 반영 2회차 확정 (2026-12-09) · 2차 미작성
+상태: 1차 확정 (2026-11-26) · 1차 리뷰 반영 확정 (2026-12-09) · 1차 리뷰 반영 2회차 확정 (2026-12-09) · 3회차 확정 (2026-12-09) · 4회차 확정 (2026-12-09) · 2차 미작성
 
 3단계(F1 추억 앨범, F9 습관·성격, F13 타임라인)를 PR 두 개로 나눈다.
 
@@ -540,3 +540,79 @@ B(반려동물 삭제):          반려동물 잠금(FOR UPDATE) ──▶ 습�
 - 잠금 실패(409)가 운영에서 자주 보이면: 경고 로그의 원인(데드락인지 타임아웃인지)을 보고 잠금 순서나 잠금을 쥐는 시간을 점검한다. 3초 값도 그때 조정한다.
 - 잠금 조회 외의 대기까지 한도를 두려면: PostgreSQL 연결 옵션 `lock_timeout`을 검토한다(H2 테스트로는 확인할 수 없다).
 - 리뷰 3-①(생일·입양일을 지울 수 없음)은 기능 요구사항으로 따로 다룬다. `clearPassedDate`와 같은 방식과 `JsonNullable` 방식을 비교한다.
+
+## 1차 리뷰 반영 4회차 (PR #8)
+
+상태: 확정 (2026-12-09)
+
+### 문제 / 배경
+
+4번째 Gemini 리뷰 중 이번에 반영하기로 한 것은 세 가지다. 나머지(4번 항목)는 지금 하지 않고 시점을 적어 둔다.
+
+| 번호 | 내용 | 결정 |
+| --- | --- | --- |
+| 3-① | 이름·품종에 줄바꿈·탭 같은 제어 문자가 들어갈 수 있다. 화면 깨짐, 로그 위조, 나중에 대화 프롬프트(7단계)에 넣을 때 문장 구조 오염 위험 | 반영 |
+| 2-② | `Pet`의 `today`가 null이면 `NullPointerException`이 어디서 났는지 알기 어렵다 | 반영(같이 진행하기로 함) |
+| 2-③ | `BusinessException(ErrorCode, String)`에 null·빈 메시지가 오면 응답 `message`가 비는 문제 | 반영(같이 진행하기로 함) |
+| 3-①(가) | `@Size`가 앞뒤 공백을 떼기 전 길이를 센다 | 바꾸지 않음. 의도된 동작(10강에 기록) |
+
+### 검토한 대안 (3-①)
+
+| 안 | 내용 | 평가 |
+| --- | --- | --- |
+| A | DTO `@Pattern`만 | 다른 경로(서비스, 테스트)에서 뚫린다. 1차 방어선일 뿐 |
+| B | 엔티티 검사만 | 요청이 서비스까지 가서야 거절된다. 기존 길이 검증처럼 두 겹이 일관적 |
+| **C** | **DTO `@Pattern` + `DomainPreconditions.requireNoControlChars`** | **채택. 길이 검증과 같은 2중 구조** |
+| 문자 범위 1 | `\p{Cntrl}`(ASCII 제어 문자만) | `\u0085`(NEL) 같은 C1 제어 문자를 놓친다 |
+| **문자 범위 2** | **`\p{Cc}`(Unicode 제어 문자 전체) / `Character.isISOControl`** | **채택. 줄바꿈·탭·`\0`·C1 모두 포함** |
+| 문자 범위 3 | `\p{javaWhitespace}`까지 금지 | 이름 속 보통 공백("코코 두번째")과 전각 공백이 막힌다. 과하다 |
+
+### 선택한 방법과 이유
+
+- 금지 대상은 **제어 문자(Unicode `Cc`)** 뿐이다. 이름 중간의 일반 공백은 허용한다. 제로폭 문자(`\u200B` 등)는 `Cc`가 아니라 막지 않는다. 필요해지면 그때 `Cf`(서식 문자)를 검토한다.
+- 대상은 이름(`name`)과 품종(`breed`). 검사는 **떼기 전 원본**에 한다. "코코\n"처럼 끝에 붙은 줄바꿈도 거절해서 DTO와 엔티티의 판단을 같게 한다.
+- 습관 내용(`PetTrait.content`, 200자)은 이번에 바꾸지 않는다. 여러 줄이 정당할 수 있어 7단계 프롬프트 설계 때 정한다.
+- DTO: `PetCreateRequest.name/breed`, `PetUpdateRequest.name/breed`에 `@Pattern(regexp = "[^\\p{Cc}]*", message = "...에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")`. 부정 문자 클래스라 `(?s)`가 필요 없다. `PetUpdateRequest.name`에는 기존 공백 패턴과 함께 두 개가 된다(`@Pattern`은 반복 가능).
+- 엔티티: `DomainPreconditions.requireNoControlChars(value, field)` → 400 INVALID_INPUT. `normalizeName`·`normalizeBreed`가 호출한다. null은 통과(필수 여부는 `requireText`가 본다).
+- 2-②: `Pet.validateDates` 첫 줄에 `Objects.requireNonNull(today, "today")`. `today`는 서버가 넣는 값이라 null이면 서버 버그이므로 400이 아니라 500이 되게 한다(회원·종과 같은 원칙).
+- 2-③: `BusinessException(ErrorCode, String)`은 메시지가 null이거나 공백뿐이면 `errorCode.getMessage()`를 쓴다.
+
+### 테스트 계획
+
+수정 전에 실패하는 것을 확인한 뒤 고친다.
+
+- `DomainPreconditionsTest`: `requireNoControlChars` — `\n`, `\t`, `\r`, `\u0000`, `\u0085` 거부 / 일반 공백·전각 공백·한글·이모지·null 통과.
+- `PetTest`: 이름·품종에 제어 문자 → 400, 중간 공백 통과, `today` null → `NullPointerException`(생성자·수정 둘 다).
+- `PetApiTest`: 등록·수정에서 이름·품종에 `\n`·`\t` → 400 INVALID_INPUT.
+- `BusinessExceptionTest`(신규): null·빈·공백 메시지 → 기본 메시지, 정상 메시지는 그대로.
+- 전체 테스트를 H2와 PostgreSQL 17 양쪽에서 실행.
+
+### 강의 문서
+
+10강(검증과 공백: 제어 문자 절 추가, 시도한 범위 3가지 비교), 03강(`(?s)` 설명에 이번 패턴과의 차이), 08강(테스트 수), README.
+
+### 구현 중 달라진 점과 발견한 것
+
+- 설계안대로 구현했다. 정규식은 DTO 세 곳에 적지 않고 `Pet.NO_CONTROL_CHARS` 상수 하나로 모았다(길이 상수와 같은 이유: 한쪽만 고쳐 어긋나는 것을 막는다).
+- 엔티티 검사는 `Character.isISOControl`을 쓴다. 정규식 `\p{Cc}`와 같은 범위(0x00~0x1F, 0x7F~0x9F)다.
+- 테스트 4개 파일에 8개를 추가했다(`DomainPreconditionsTest` 2, `PetTest` 2, `PetApiTest` 2, `BusinessExceptionTest` 2). 수정 전에는 `requireNoControlChars`가 없어 컴파일부터 실패했고, 메서드만 먼저 추가한 상태에서는 나머지 4개 테스트(`PetApiTest` 1, `PetTest` 2, `BusinessExceptionTest` 1)가 실패하는 것을 확인했다.
+- 강의 문서: 10강에 "제어 문자도 막는다"와 "같이 고친 두 가지" 절, 직접 해 보기 0번을 추가했다. 03강(`(?s)`와의 차이), 08강(테스트 수), README도 고쳤다.
+
+### 검증
+
+- 전체 79개 테스트(3회차 71개 + 8개)가 H2와 PostgreSQL 17 모두에서 통과했다.
+
+### 고려한 제약 사항
+
+- 이미 저장된 데이터는 없다(개발 단계). 기존 값에 제어 문자가 있어도 수정 요청이 아닌 한 영향이 없다.
+- 응답 `message`는 한글 고정 문구를 쓴다. 입력값을 메시지에 되돌려 넣지 않는다(로그·응답 오염 방지).
+
+### 추후 재검토가 필요하면 (선택) — 4번 항목 기록
+
+나중에 해당 작업이 시작될 때 먼저 꺼내 알려 줄 항목이다.
+
+| 항목 | 지금 안 하는 이유 | 이런 작업을 시작할 때 다시 꺼낸다 |
+| --- | --- | --- |
+| 4-① `Species` 생성자에 `DomainPreconditions`(`requireText`, `requireMaxLength`) 적용 | 종은 SQL로만 넣는 시드 데이터라 외부 입력이 없다 | 관리자 API로 종을 추가·수정하게 될 때, 또는 종 데이터를 Flyway 마이그레이션으로 옮길 때 |
+| 4-② 생일·입양일을 지우는 방법(`clearBirthDate`/`clearAdoptedDate` 또는 `JsonNullable`) | 지금 요구사항에 "날짜 초기화"가 없다. 3회차에 `passedDate`만 `clearPassedDate`로 처리 | 프로필 수정 화면에서 날짜를 비우는 기능이 요구될 때(프런트 작업 시작 시 확인) |
+| 4-③ 습관(`PetTrait`)에서 같은 (category, content) 중복 허용 여부 | 중복이 해롭지 않고 개수 상한(30개)이 있다 | 7단계에서 습관을 대화 프롬프트로 조립할 때(토큰 비용·중복 문장 문제). 이때 content 줄바꿈 허용도 함께 정한다 |

@@ -23,7 +23,7 @@
 | [07](07-bulk-delete-and-dirty-checking.md) | 변경 감지와 일괄 삭제, 영속성 컨텍스트 | 작업대 위 서류와 창고 원본 | `PetService.update`, `PetTraitRepository` |
 | [08](08-testing.md) | 엔티티 단위 테스트, 테스트 격리 | 교과서 예제와 실험실 청소 | `PetTest`, `PetApiTest` |
 | [09](09-race-condition-and-pessimistic-lock.md) | 경쟁 조건, 비관적 락, 동시성 테스트 | 화이트보드를 지우고 다시 쓰는 두 사람 | `PetRepository.findByIdAndMemberIdForUpdate`, `PetTraitConcurrencyTest`, `PetUpdateConcurrencyTest` |
-| [10](10-whitespace-and-validation-consistency.md) | 공백의 정의, 검증과 저장의 일관성, 엔티티 불변식 | 포장재를 다르게 아는 두 검수원 | `PetUpdateRequest`, `DomainPreconditions` |
+| [10](10-whitespace-and-validation-consistency.md) | 공백의 정의, 제어 문자 금지, 검증과 저장의 일관성, 엔티티 불변식 | 포장재를 다르게 아는 두 검수원 | `PetUpdateRequest`, `DomainPreconditions` |
 | [11](11-transaction-boundary-and-dto.md) | 트랜잭션 안의 DTO 변환, 전파 속성 `MANDATORY` | 포장은 창고 안에서, 보호자 동반 필수 | `PetService`, `SpeciesService`, `PetController` |
 | [12](12-check-then-act-and-db-constraints.md) | 확인 후 행동(Check-Then-Act) 경쟁, DB 제약, 예외 삼키기의 함정 | 예약 전화와 예약 장부 | `PetService.register`, `MemberService.signUp`, `SpeciesInitializer` |
 | [13](13-identity-batch-insert-and-reference-data-cache.md) | `IDENTITY`와 JDBC 배치, 기준 데이터 캐시 | 편지를 한 통씩 vs 묶어서 | `PetTrait`, `SpeciesController` |
