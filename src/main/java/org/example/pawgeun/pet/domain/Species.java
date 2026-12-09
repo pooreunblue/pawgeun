@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.Locale;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -30,7 +31,16 @@ public class Species extends BaseTimeEntity {
     private String name;
 
     public Species(String code, String name) {
-        this.code = code;
+        this.code = normalizeCode(code);
         this.name = name;
+    }
+
+    /**
+     * 종 코드는 대문자로 저장한다. 요청의 " dog "도 "DOG"로 찾게 한다.
+     * PostgreSQL은 문자열 비교에서 대소문자를 구분하므로 정규화하지 않으면 "dog"는 "없는 종"이 된다.
+     * Locale.ROOT: 터키어 로케일에서 "i".toUpperCase()가 "İ"가 되는 것을 막는다.
+     */
+    public static String normalizeCode(String code) {
+        return code == null ? null : code.strip().toUpperCase(Locale.ROOT);
     }
 }

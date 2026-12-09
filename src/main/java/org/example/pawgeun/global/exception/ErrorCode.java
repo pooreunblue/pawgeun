@@ -20,6 +20,8 @@ public enum ErrorCode {
     // 남의 반려동물도 "없음"과 똑같이 응답한다. 존재 여부를 알려 주지 않기 위해서다.
     PET_NOT_FOUND(HttpStatus.NOT_FOUND, "반려동물을 찾을 수 없습니다."),
     SPECIES_NOT_FOUND(HttpStatus.BAD_REQUEST, "지원하지 않는 종입니다."),
+    // 같은 대상에 대한 다른 요청과 겹쳐 잠금을 얻지 못했다(대기 시간 초과, 데드락). 다시 시도하면 된다.
+    CONCURRENT_REQUEST(HttpStatus.CONFLICT, "다른 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다.");
 
     private final HttpStatus status;

@@ -11,6 +11,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -48,12 +49,28 @@ public class MemberService {
     }
 
     /**
+     * 회원 행을 잠그고 읽는다. 잠금은 호출한 트랜잭션이 끝날 때 풀린다.
+     * 다른 모듈이 "이 회원이 탈퇴하는 도중이 아님"을 보장받아야 할 때 쓴다(반려동물 등록).
+     * 탈퇴가 먼저 잠갔으면 탈퇴가 끝날 때까지 기다리고, 그사이 회원이 지워졌으면 MEMBER_NOT_FOUND다.
+     * 트랜잭션 밖에서 부르면 잠금이 곧바로 풀려 의미가 없으므로 MANDATORY로 강제한다.
+     * (같은 클래스의 delete가 부를 때는 프록시를 거치지 않아 MANDATORY 검사가 생략된다. 14강)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Member getByIdForUpdate(Long id) {
+        return memberRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    /**
      * 탈퇴. 회원 모듈은 다른 모듈(반려동물, 앨범...)을 모른다.
      * 이벤트만 발행하면 각 모듈의 리스너가 같은 트랜잭션 안에서 자기 데이터를 지운다.
+     *
+     * 회원 행부터 잠근다. 잠금 순서는 모든 경로에서 회원 → 반려동물 → 습관이다(15강).
+     * 잠그지 않으면 등록과 겹칠 때 순서에 따라 등록이나 탈퇴가 외래키 위반(500)으로 실패한다(12강).
      */
     @Transactional
     public void delete(Long id) {
-        Member member = getById(id);
+        Member member = getByIdForUpdate(id);
         eventPublisher.publishEvent(new MemberDeletedEvent(id));
         memberRepository.delete(member);
     }

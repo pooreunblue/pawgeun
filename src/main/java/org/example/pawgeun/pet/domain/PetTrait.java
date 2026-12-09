@@ -12,6 +12,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -47,8 +48,8 @@ public class PetTrait extends BaseTimeEntity {
     private String content;
 
     public PetTrait(Pet pet, TraitCategory category, String content) {
-        this.pet = pet;
-        this.category = category;
+        this.pet = Objects.requireNonNull(pet, "pet"); // 서버가 넣는 값. null이면 서버 버그(500)
+        this.category = DomainPreconditions.requireNonNull(category, "category"); // 클라이언트 입력(400)
         this.content = DomainPreconditions.requireMaxLength(
                 DomainPreconditions.requireText(content, "content"), "content", MAX_CONTENT_LENGTH);
     }

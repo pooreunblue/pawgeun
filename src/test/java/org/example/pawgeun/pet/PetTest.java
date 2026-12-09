@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
 import org.example.pawgeun.global.exception.BusinessException;
+import org.example.pawgeun.global.exception.ErrorCode;
+import org.example.pawgeun.member.domain.Member;
 import org.example.pawgeun.pet.domain.Pet;
 import org.example.pawgeun.pet.domain.PetStatus;
 import org.example.pawgeun.pet.domain.PetTrait;
@@ -20,9 +22,11 @@ class PetTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 11, 26);
     private static final Species DOG = new Species("DOG", "강아지");
+    private static final Member OWNER = Member.builder()
+            .email("owner@test.com").passwordHash("hash").nickname("보호자").build();
 
     private Pet pet(LocalDate birth, LocalDate adopted, LocalDate passed) {
-        return new Pet(null, DOG, " 뭉치 ", "", birth, adopted, passed, TODAY);
+        return new Pet(OWNER, DOG, " 뭉치 ", "", birth, adopted, passed, TODAY);
     }
 
     @Test
@@ -42,7 +46,7 @@ class PetTest {
     /** 전각 공백(U+3000)은 strip()이 지우는 공백이다. 지운 결과가 ""이면 저장하지 않는다. */
     @Test
     void 공백만_있는_이름은_유니코드_공백이라도_거부한다() {
-        assertThatThrownBy(() -> new Pet(null, DOG, "\u3000", null, null, null, null, TODAY))
+        assertThatThrownBy(() -> new Pet(OWNER, DOG, "\u3000", null, null, null, null, TODAY))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("name");
 
@@ -67,11 +71,11 @@ class PetTest {
         Pet pet = pet(null, null, null);
 
         // 이름 20자, 품종 30자는 허용. 21자, 31자는 거부(생성과 수정 모두)
-        assertThat(new Pet(null, DOG, "가".repeat(Pet.NAME_MAX_LENGTH), "나".repeat(Pet.BREED_MAX_LENGTH),
+        assertThat(new Pet(OWNER, DOG, "가".repeat(Pet.NAME_MAX_LENGTH), "나".repeat(Pet.BREED_MAX_LENGTH),
                 null, null, null, TODAY).getName()).hasSize(20);
-        assertThatThrownBy(() -> new Pet(null, DOG, "가".repeat(21), null, null, null, null, TODAY))
+        assertThatThrownBy(() -> new Pet(OWNER, DOG, "가".repeat(21), null, null, null, null, TODAY))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("name");
-        assertThatThrownBy(() -> new Pet(null, DOG, "뭉치", "나".repeat(31), null, null, null, TODAY))
+        assertThatThrownBy(() -> new Pet(OWNER, DOG, "뭉치", "나".repeat(31), null, null, null, TODAY))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("breed");
         assertThatThrownBy(() -> pet.update("가".repeat(21), null, null, null, null, false, TODAY))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("name");
@@ -80,7 +84,7 @@ class PetTest {
         assertThat(pet.getName()).isEqualTo("뭉치");
 
         // 길이는 앞뒤 공백을 뗀 값으로 센다
-        assertThat(new Pet(null, DOG, " " + "가".repeat(20) + " ", null, null, null, null, TODAY).getName()).hasSize(20);
+        assertThat(new Pet(OWNER, DOG, " " + "가".repeat(20) + " ", null, null, null, null, TODAY).getName()).hasSize(20);
 
         // 습관 내용 200자는 허용, 201자는 거부
         assertThat(new PetTrait(pet, TraitCategory.HABIT, "가".repeat(PetTrait.MAX_CONTENT_LENGTH)).getContent()).hasSize(200);
@@ -130,7 +134,7 @@ class PetTest {
 
     @Test
     void 보내지_않은_필드는_그대로_둔다() {
-        Pet pet = new Pet(null, DOG, "뭉치", "진돗개", LocalDate.of(2015, 1, 1), null, null, TODAY);
+        Pet pet = new Pet(OWNER, DOG, "뭉치", "진돗개", LocalDate.of(2015, 1, 1), null, null, TODAY);
 
         pet.update("몽이", null, null, null, null, false, TODAY);
 
@@ -156,5 +160,34 @@ class PetTest {
         assertThatThrownBy(() -> pet.update(null, null, null, null, TODAY, true, TODAY))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("clearPassedDate");
+    }
+
+    @Test
+    void 서버가_넣는_연관관계가_null이면_서버_버그로_본다() {
+        // 400(BusinessException)이 아니라 NullPointerException → 500과 오류 로그. 클라이언트 잘못이 아니기 때문이다.
+        assertThatThrownBy(() -> new Pet(null, DOG, "뭉치", null, null, null, null, TODAY))
+                .isInstanceOf(NullPointerException.class).hasMessage("member");
+        assertThatThrownBy(() -> new Pet(OWNER, null, "뭉치", null, null, null, null, TODAY))
+                .isInstanceOf(NullPointerException.class).hasMessage("species");
+        assertThatThrownBy(() -> new PetTrait(null, TraitCategory.HABIT, "산책"))
+                .isInstanceOf(NullPointerException.class).hasMessage("pet");
+    }
+
+    @Test
+    void 습관의_category는_클라이언트_입력이라_null이면_400이다() {
+        Pet pet = pet(null, null, null);
+
+        assertThatThrownBy(() -> new PetTrait(pet, null, "산책"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("category는 비어 있을 수 없습니다.")
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT);
+    }
+
+    @Test
+    void 종_코드는_앞뒤_공백을_떼고_대문자로_맞춘다() {
+        assertThat(Species.normalizeCode(" dog ")).isEqualTo("DOG");
+        assertThat(Species.normalizeCode("Dog")).isEqualTo("DOG");
+        assertThat(Species.normalizeCode(null)).isNull();
+        assertThat(new Species("cat", "고양이").getCode()).isEqualTo("CAT");
     }
 }

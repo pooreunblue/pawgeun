@@ -25,6 +25,18 @@ public final class DomainPreconditions {
         return value.strip();
     }
 
+    /**
+     * 클라이언트가 보낸 필수 값(예: 습관의 category)이 null이면 거부한다.
+     * 서버가 조회해서 넣는 값(회원, 종, 반려동물)에는 쓰지 않는다. 그 값이 null이면 서버 버그이므로
+     * Objects.requireNonNull로 500과 오류 로그를 남긴다. 400으로 바꾸면 클라이언트 잘못처럼 보이고 버그가 묻힌다.
+     */
+    public static <T> T requireNonNull(T value, String field) {
+        if (value == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, field + "는 비어 있을 수 없습니다.");
+        }
+        return value;
+    }
+
     /** 최대 길이(글자 수)를 넘으면 거부한다. null은 "값 없음"이라 통과시킨다(필수 여부는 requireText가 본다). */
     public static String requireMaxLength(String value, String field, int max) {
         if (value != null && value.length() > max) {

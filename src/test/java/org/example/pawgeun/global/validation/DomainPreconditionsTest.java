@@ -38,4 +38,13 @@ class DomainPreconditionsTest {
     void requireMaxLength는_null을_통과시킨다() {
         assertThat(DomainPreconditions.requireMaxLength(null, "breed", 30)).isNull();
     }
+
+    @Test
+    void requireNonNull은_null이면_400_아니면_값을_그대로_돌려준다() {
+        assertThat(DomainPreconditions.requireNonNull("HABIT", "category")).isEqualTo("HABIT");
+        assertThatThrownBy(() -> DomainPreconditions.requireNonNull(null, "category"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("category는 비어 있을 수 없습니다.")
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT);
+    }
 }

@@ -1,14 +1,17 @@
 package org.example.pawgeun.pet.repository;
 
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import java.util.List;
 import java.util.Optional;
+import org.example.pawgeun.global.persistence.LockTimeouts;
 import org.example.pawgeun.pet.domain.Pet;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 /**
@@ -24,8 +27,10 @@ public interface PetRepository extends JpaRepository<Pet, Long> {
     /**
      * SELECT ... FOR UPDATE. 이 행을 잠근 트랜잭션이 끝날 때까지 같은 행을 잠그려는 다른 트랜잭션은 기다린다.
      * 습관 교체·반려동물 삭제처럼 "지우고 다시 쓰는" 작업을 같은 반려동물 단위로 줄 세운다.
+     * 3초 넘게 기다리면 포기한다(LockTimeouts).
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = LockTimeouts.HINT, value = LockTimeouts.DEFAULT_MILLIS))
     @Query("select p from Pet p where p.id = :id and p.member.id = :memberId")
     Optional<Pet> findByIdAndMemberIdForUpdate(@Param("id") Long id, @Param("memberId") Long memberId);
 
@@ -35,6 +40,16 @@ public interface PetRepository extends JpaRepository<Pet, Long> {
     /** 목록에서도 species를 한 번에 읽어 N+1 쿼리를 막는다. */
     @EntityGraph(attributePaths = "species")
     List<Pet> findAllByMemberIdOrderByIdAsc(Long memberId);
+
+    /**
+     * 회원 탈퇴용. 이 회원의 반려동물 행을 모두 잠근다. 습관을 지우기 전에 불러서
+     * 반려동물 삭제·습관 교체와 같은 순서(반려동물 → 습관)로 잠그게 한다. 순서가 반대면 데드락이 난다(15강).
+     * id 순으로 잠가서, 같은 반려동물들을 잠그는 다른 요청과도 순서가 엇갈리지 않게 한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = LockTimeouts.HINT, value = LockTimeouts.DEFAULT_MILLIS))
+    @Query("select p.id from Pet p where p.member.id = :memberId order by p.id")
+    List<Long> lockIdsByMemberId(@Param("memberId") Long memberId);
 
     /** 회원 탈퇴용 일괄 삭제. 엔티티를 하나씩 읽지 않고 DELETE 한 번으로 지운다. */
     @Modifying

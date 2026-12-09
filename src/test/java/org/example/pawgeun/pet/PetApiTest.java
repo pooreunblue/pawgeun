@@ -131,6 +131,16 @@ class PetApiTest {
     }
 
     @Test
+    void 종_코드는_대소문자와_앞뒤_공백을_가리지_않는다() throws Exception {
+        String token = tokenOf("a@test.com");
+
+        // PostgreSQL은 대소문자를 구분한다. 정규화하지 않으면 "dog"는 없는 종(400)이 된다.
+        call(post("/api/pets"), token, "{\"name\":\"뭉치\",\"speciesCode\":\" dog \"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.speciesCode").value("DOG"));
+    }
+
+    @Test
     void 미래의_생일이면_400과_이유를_알려준다() throws Exception {
         String token = tokenOf("a@test.com");
         LocalDate tomorrow = LocalDate.now(ClockConfig.ZONE).plusDays(1);

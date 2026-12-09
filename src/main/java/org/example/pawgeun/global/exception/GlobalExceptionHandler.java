@@ -2,6 +2,7 @@ package org.example.pawgeun.global.exception;
 
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -70,6 +71,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException e) {
         return ResponseEntity.status(ErrorCode.NOT_FOUND.getStatus())
                 .body(ErrorResponse.of(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * 잠금을 얻지 못했다: 대기 시간 초과(LockTimeouts) 또는 DB가 고른 데드락 희생자.
+     * 서버 버그가 아니라 같은 대상에 요청이 겹친 것이므로 409로 재시도를 안내한다.
+     * 자주 나면 잠금 순서나 잠금을 쥐는 시간을 봐야 하므로 경고 로그는 남긴다.
+     * 낙관적 락 예외는 이 프로젝트에서 나면 안 되는 예외라 여기서 잡지 않는다(500과 오류 로그로 드러나게 둔다).
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleLockFailure(PessimisticLockingFailureException e) {
+        log.warn("잠금 획득 실패: {}", e.getMostSpecificCause().getMessage());
+        return ResponseEntity.status(ErrorCode.CONCURRENT_REQUEST.getStatus())
+                .body(ErrorResponse.of(ErrorCode.CONCURRENT_REQUEST));
     }
 
     /** 예상하지 못한 오류. 내부 정보는 응답에 싣지 않고 로그에만 남긴다. */

@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -66,8 +67,9 @@ public class Pet extends BaseTimeEntity {
 
     public Pet(Member member, Species species, String name, String breed,
                LocalDate birthDate, LocalDate adoptedDate, LocalDate passedDate, LocalDate today) {
-        this.member = member;
-        this.species = species;
+        // 회원과 종은 서버가 조회해서 넣는다. null이면 서버 버그이므로 400이 아니라 500이 되게 둔다.
+        this.member = Objects.requireNonNull(member, "member");
+        this.species = Objects.requireNonNull(species, "species");
         this.name = normalizeName(name);
         this.breed = normalizeBreed(breed);
         this.birthDate = birthDate;
