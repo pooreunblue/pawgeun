@@ -22,12 +22,12 @@ public class PetTraitController {
 
     @GetMapping
     public PetTraitsResponse get(@AuthenticationPrincipal Long memberId, @PathVariable Long petId) {
-        return PetTraitsResponse.from(petTraitService.getTraits(memberId, petId));
+        return petTraitService.getTraits(memberId, petId);
     }
 
     @PutMapping
     public PetTraitsResponse replace(@AuthenticationPrincipal Long memberId, @PathVariable Long petId,
                                      @Valid @RequestBody PetTraitsRequest request) {
-        return PetTraitsResponse.from(petTraitService.replaceTraits(memberId, petId, request.traits()));
+        return petTraitService.replaceTraits(memberId, petId, request.traits());
     }
 }

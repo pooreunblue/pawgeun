@@ -7,7 +7,9 @@ import java.time.LocalDate;
 import org.example.pawgeun.global.exception.BusinessException;
 import org.example.pawgeun.pet.domain.Pet;
 import org.example.pawgeun.pet.domain.PetStatus;
+import org.example.pawgeun.pet.domain.PetTrait;
 import org.example.pawgeun.pet.domain.Species;
+import org.example.pawgeun.pet.domain.TraitCategory;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -35,6 +37,29 @@ class PetTest {
 
         assertThat(pet.getName()).isEqualTo("뭉치");
         assertThat(pet.getBreed()).isNull();
+    }
+
+    /** 전각 공백(U+3000)은 strip()이 지우는 공백이다. 지운 결과가 ""이면 저장하지 않는다. */
+    @Test
+    void 공백만_있는_이름은_유니코드_공백이라도_거부한다() {
+        assertThatThrownBy(() -> new Pet(null, DOG, "\u3000", null, null, null, null, TODAY))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("name");
+
+        Pet pet = pet(null, null, null);
+        assertThatThrownBy(() -> pet.update("\u3000 \t", null, null, null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class);
+        assertThat(pet.getName()).isEqualTo("뭉치");
+    }
+
+    @Test
+    void 습관_내용도_공백만으로는_만들_수_없다() {
+        Pet pet = pet(null, null, null);
+
+        assertThatThrownBy(() -> new PetTrait(pet, TraitCategory.HABIT, "\u3000"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("content");
+        assertThat(new PetTrait(pet, TraitCategory.HABIT, "\u3000코골이 ").getContent()).isEqualTo("코골이");
     }
 
     @Test

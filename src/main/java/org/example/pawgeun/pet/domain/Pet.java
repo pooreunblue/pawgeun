@@ -63,7 +63,7 @@ public class Pet extends BaseTimeEntity {
                LocalDate birthDate, LocalDate adoptedDate, LocalDate passedDate, LocalDate today) {
         this.member = member;
         this.species = species;
-        this.name = name.strip();
+        this.name = requireText(name, "name");
         this.breed = blankToNull(breed);
         this.birthDate = birthDate;
         this.adoptedDate = adoptedDate;
@@ -83,7 +83,7 @@ public class Pet extends BaseTimeEntity {
                     "passedDate와 clearPassedDate는 함께 보낼 수 없습니다.");
         }
         if (name != null) {
-            this.name = name.strip();
+            this.name = requireText(name, "name");
         }
         if (breed != null) {
             this.breed = blankToNull(breed); // 빈 문자열을 보내면 품종을 지운다
@@ -130,6 +130,17 @@ public class Pet extends BaseTimeEntity {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     laterField + "는 " + earlierField + "보다 앞설 수 없습니다.");
         }
+    }
+
+    /**
+     * 이름은 비어 있을 수 없다. DTO 검증을 거치지 않는 경로(다른 서비스, 테스트)에서도 지켜지도록 엔티티가 마지막으로 확인한다.
+     * isBlank()와 strip()은 같은 공백 정의(Character.isWhitespace)를 쓴다.
+     */
+    static String requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, field + "는 비어 있을 수 없습니다.");
+        }
+        return value.strip();
     }
 
     private static String blankToNull(String value) {

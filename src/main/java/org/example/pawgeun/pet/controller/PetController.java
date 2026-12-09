@@ -20,7 +20,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 회원 id는 언제나 토큰(@AuthenticationPrincipal)에서 꺼낸다. 요청 본문이나 주소로 받지 않는다. */
+/**
+ * 회원 id는 언제나 토큰(@AuthenticationPrincipal)에서 꺼낸다. 요청 본문이나 주소로 받지 않는다.
+ * 서비스가 DTO를 돌려주므로 Controller는 엔티티를 모른다.
+ */
 @RestController
 @RequestMapping("/api/pets")
 @RequiredArgsConstructor
@@ -32,23 +35,23 @@ public class PetController {
     @ResponseStatus(HttpStatus.CREATED)
     public PetResponse register(@AuthenticationPrincipal Long memberId,
                                 @Valid @RequestBody PetCreateRequest request) {
-        return PetResponse.from(petService.register(memberId, request));
+        return petService.register(memberId, request);
     }
 
     @GetMapping
     public List<PetResponse> myPets(@AuthenticationPrincipal Long memberId) {
-        return petService.getMyPets(memberId).stream().map(PetResponse::from).toList();
+        return petService.getMyPets(memberId);
     }
 
     @GetMapping("/{petId}")
     public PetResponse detail(@AuthenticationPrincipal Long memberId, @PathVariable Long petId) {
-        return PetResponse.from(petService.getOwnedPet(memberId, petId));
+        return petService.getDetail(memberId, petId);
     }
 
     @PatchMapping("/{petId}")
     public PetResponse update(@AuthenticationPrincipal Long memberId, @PathVariable Long petId,
                               @Valid @RequestBody PetUpdateRequest request) {
-        return PetResponse.from(petService.update(memberId, petId, request));
+        return petService.update(memberId, petId, request);
     }
 
     @DeleteMapping("/{petId}")

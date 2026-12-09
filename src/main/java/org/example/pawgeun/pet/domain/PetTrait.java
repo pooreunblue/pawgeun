@@ -48,6 +48,6 @@ public class PetTrait extends BaseTimeEntity {
     public PetTrait(Pet pet, TraitCategory category, String content) {
         this.pet = pet;
         this.category = category;
-        this.content = content.strip();
+        this.content = Pet.requireText(content, "content");
     }
 }

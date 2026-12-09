@@ -1,6 +1,7 @@
 package org.example.pawgeun.pet;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -14,9 +15,11 @@ import java.time.LocalDate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.example.pawgeun.global.config.ClockConfig;
+import org.example.pawgeun.member.event.MemberDeletedEvent;
 import org.example.pawgeun.member.repository.MemberRepository;
 import org.example.pawgeun.pet.repository.PetRepository;
 import org.example.pawgeun.pet.repository.PetTraitRepository;
+import org.example.pawgeun.pet.service.PetService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.IllegalTransactionStateException;
 
 /** 반려동물·습관 API를 필터 체인부터 DB까지 통과시키는 통합 테스트. */
 @SpringBootTest
@@ -37,6 +41,7 @@ class PetApiTest {
     @Autowired MemberRepository memberRepository;
     @Autowired PetRepository petRepository;
     @Autowired PetTraitRepository petTraitRepository;
+    @Autowired PetService petService;
 
     /**
      * 테스트 클래스들이 같은 H2를 공유한다. 회원을 참조하는 행이 남아 있으면
@@ -250,6 +255,20 @@ class PetApiTest {
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
     }
 
+    /** 전각 공백(U+3000)은 \S 기준으로는 "공백이 아닌 글자"라 예전 정규식을 통과한 뒤 ""로 저장됐다. */
+    @Test
+    void 전각_공백만_있는_이름으로도_수정할_수_없다() throws Exception {
+        String token = tokenOf("a@test.com");
+        long petId = registerPet(token, "뭉치");
+
+        call(patch("/api/pets/" + petId), token, "{\"name\":\"\\u3000\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+
+        call(get("/api/pets/" + petId), token, null)
+                .andExpect(jsonPath("$.name").value("뭉치"));
+    }
+
     // ---------- 습관·성격 ----------
 
     @Test
@@ -333,5 +352,17 @@ class PetApiTest {
         assertThat(memberRepository.count()).isEqualTo(1);
         assertThat(petRepository.count()).isEqualTo(1);
         assertThat(petTraitRepository.count()).isZero();
+    }
+
+    /** 탈퇴 리스너는 탈퇴 트랜잭션 안에서만 실행돼야 한다(롤백 공유). 트랜잭션 없이 부르면 아무것도 지우지 않고 실패한다. */
+    @Test
+    void 탈퇴_리스너는_트랜잭션_밖에서_부르면_실패한다() throws Exception {
+        String token = tokenOf("a@test.com");
+        registerPet(token, "뭉치");
+        Long memberId = memberRepository.findAll().get(0).getId();
+
+        assertThatThrownBy(() -> petService.onMemberDeleted(new MemberDeletedEvent(memberId)))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThat(petRepository.count()).isEqualTo(1);
     }
 }
