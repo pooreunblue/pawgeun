@@ -7,7 +7,8 @@
 - **1차 (01~08)**: 종, 반려동물, 습관·성격
 - **1차 리뷰 반영 (09~11)**: PR #8 자동 리뷰가 찾은 문제를 고치며 배운 개념. 01·02·03·05·07·08강도 바뀐 코드에 맞춰 고쳤다.
 - **2차 리뷰 반영 후속 분석 (12~14)**: 2차 리뷰에서 코드로 고치지 않은 항목(경쟁 상태, 배치 INSERT, 캐시, 프록시)을 H2와 PostgreSQL 17에서 재현해 분석한 강의.
-- **2차 (15~)**: 사진 업로드, 앨범, 타임라인 (예정)
+- **3차 리뷰 반영 (15)**: 탈퇴와 다른 작업의 데드락·경쟁을 잠금 순서로 해결하고, 락 타임아웃과 409 응답을 더한 강의.
+- **2차 (16~)**: 사진 업로드, 앨범, 타임라인 (예정)
 
 각 강의는 2단계와 같은 순서로 썼다. **비유로 감을 잡고, 코드로 확인하고, 함정과 대안을 보고, 직접 해 본다.**
 
@@ -27,6 +28,7 @@
 | [12](12-check-then-act-and-db-constraints.md) | 확인 후 행동(Check-Then-Act) 경쟁, DB 제약, 예외 삼키기의 함정 | 예약 전화와 예약 장부 | `PetService.register`, `MemberService.signUp`, `SpeciesInitializer` |
 | [13](13-identity-batch-insert-and-reference-data-cache.md) | `IDENTITY`와 JDBC 배치, 기준 데이터 캐시 | 편지를 한 통씩 vs 묶어서 | `PetTrait`, `SpeciesController` |
 | [14](14-spring-proxy-and-self-invocation.md) | 스프링 프록시와 내부 호출(self-invocation) | 안내 데스크를 거치지 않는 직원끼리의 대화 | `PetService.delete/update`, `getOwnedPetForUpdate` |
+| [15](15-deadlock-lock-ordering-and-lock-timeout.md) | 데드락과 잠금 순서, 락 타임아웃, 잠금 실패의 409 응답 | 좁은 골목의 일방통행 | `MemberService.getByIdForUpdate`, `PetService.onMemberDeleted`, `LockTimeouts`, `GlobalExceptionHandler` |
 
 ## 요청 흐름
 
@@ -35,8 +37,8 @@ POST /api/pets   (Authorization: Bearer ...)
   → JwtAuthenticationFilter: 토큰에서 회원 id를 꺼내 SecurityContext에 (2단계 04강)
   → PetController.register (@AuthenticationPrincipal로 회원 id, @Valid로 형식 검사)
   → PetService.register  ─── 트랜잭션 시작 ───
-       → MemberService.getById (탈퇴한 회원의 토큰인지 확인)
-       → SpeciesRepository.findByCode("DOG") (04)
+       → MemberService.getByIdForUpdate: 회원 행 잠금 (탈퇴한 회원의 토큰이면 404, 탈퇴 중이면 끝날 때까지 대기) (12, 15)
+       → SpeciesRepository.findByCode(Species.normalizeCode(" dog ") = "DOG") (04)
        → new Pet(...): 이름 정리·빈 이름 거부, 상태 결정, 날짜 검증 (03, 06, 10)
        → PetRepository.save
        → PetResponse로 변환 (종 이름 포함, 회원 정보는 뺌) (11)
@@ -49,7 +51,7 @@ GET /api/pets/{petId}
        → 트랜잭션 안에서 PetResponse로 변환 (11)
 
 PATCH /api/pets/{petId}
-  → getOwnedPetForUpdate: 반려동물 행 잠금 (삭제·습관 교체와 같은 열쇠, 09)
+  → getOwnedPetForUpdate: 반려동물 행 잠금 (삭제·습관 교체와 같은 열쇠, 09). 3초 넘게 못 얻으면 409 CONCURRENT_REQUEST (15)
   → pet.update(...): 이름·품종 정리와 길이 검사, 날짜 검증 → 커밋 때 변경 감지로 UPDATE (03, 07, 10)
   → PetResponse로 변환: 잠금 조회는 species를 조인하지 않으므로 종 이름을 단건 SELECT로 읽음 (11)
 
@@ -70,7 +72,10 @@ DELETE /api/pets/{petId}
 
 DELETE /api/members/me  (탈퇴)
   → MemberService.delete  ─── 트랜잭션 시작 ───
-       → MemberDeletedEvent 발행 → PetService.onMemberDeleted (MANDATORY: 이 트랜잭션 안에서만): 습관 → 반려동물 순으로 삭제 (05, 11)
+       → getByIdForUpdate: 회원 행 잠금. 같은 회원의 등록은 커밋까지 대기 (15)
+       → MemberDeletedEvent 발행 → PetService.onMemberDeleted (MANDATORY: 이 트랜잭션 안에서만) (05, 11)
+            → 반려동물 행을 id 순으로 먼저 잠금 (잠금 순서: 회원 → 반려동물 → 습관) (15)
+            → 습관 → 반려동물 순으로 삭제
        → 회원 삭제
   → 하나라도 실패하면 전부 롤백
 ```

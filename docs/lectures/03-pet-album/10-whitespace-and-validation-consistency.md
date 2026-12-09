@@ -114,6 +114,15 @@ this.content = DomainPreconditions.requireMaxLength(
 
 "비어 있는지 확인"(`isBlank`)과 "깎기"(`strip`)가 **한 메서드 안에서, 같은 정의로** 일어난다. 이 메서드를 거친 값은 절대 빈 문자열일 수 없다. 이것이 엔티티의 **불변식(invariant)**이다. 누가 어떤 경로로 엔티티를 만들든 항상 참인 성질이다.
 
+**null 검사도 같은 자리에 있다 (세 번째 리뷰 반영).** `DomainPreconditions.requireNonNull(value, field)`는 null이면 400 `INVALID_INPUT`과 "field는 비어 있을 수 없습니다."를 던진다. 다만 모든 필수 값에 쓰지는 않는다. 값이 **어디서 오는지**에 따라 나눴다.
+
+| 값 | 어디서 오나 | 검사 | null일 때 |
+| --- | --- | --- | --- |
+| `PetTrait.category` | 클라이언트 입력(DTO의 `@NotNull`이 1차 방어선) | `DomainPreconditions.requireNonNull` | 400 `INVALID_INPUT` |
+| `Pet.member`, `Pet.species`, `PetTrait.pet` | 서버가 조회해서 넣는다 | `Objects.requireNonNull` | `NullPointerException` → 500과 오류 로그 |
+
+서버가 넣는 값이 null이면 클라이언트가 아니라 **서버 버그**다. 이것을 400으로 바꾸면 "당신 입력이 잘못되었다"고 클라이언트 탓을 하게 되고, `BusinessException`은 오류 로그를 남기지 않으므로 버그가 조용히 묻힌다. 리뷰는 모두 400을 권했지만 이렇게 나눈 이유다.
+
 ### 공통 유틸로 옮긴 이유 (2차 리뷰 반영)
 
 처음에는 `requireText`가 `Pet` 안에 있었고, `PetTrait`이 `Pet.requireText(...)`를 불러 썼다. 습관 엔티티가 반려동물 엔티티의 메서드를 빌려 쓰니 두 엔티티가 서로 얽혔다. 그리고 규칙은 반려동물과 아무 상관이 없는 "문자열 값 규칙"이다. 2차의 사진 설명, 앨범 제목도 같은 규칙을 쓸 것이다. 그래서 어느 모듈에도 속하지 않는 `global.validation.DomainPreconditions`로 옮겼다. `global.exception`이 의존 방향의 맨 아래라서 `BusinessException`을 쓰기에도 맞다.

@@ -6,14 +6,15 @@
 
 | 파일 | 종류 | 스프링 | DB | 개수 | 확인하는 것 |
 | --- | --- | --- | --- | --- | --- |
-| `DomainPreconditionsTest` | 단위 | 안 띄움 | 없음 | 4 | 공통 값 규칙(공백·길이)을 단독으로 (10강) |
-| `PetTest` | 단위 | 안 띄움 | 없음 | 13 | 날짜 규칙, 상태 전환, 부분 수정, 빈 이름·내용 거부, 길이 경계값 |
-| `PetApiTest` | 통합 | 띄움 | H2 | 21 | 인증·소유권·검증·저장·삭제 흐름 전체, 탈퇴 리스너의 트랜잭션 전제, 전각 공백이 검증 단계에서 막히는지 |
+| `DomainPreconditionsTest` | 단위 | 안 띄움 | 없음 | 5 | 공통 값 규칙(공백·길이·null)을 단독으로 (10강) |
+| `PetTest` | 단위 | 안 띄움 | 없음 | 16 | 날짜 규칙, 상태 전환, 부분 수정, 빈 이름·내용 거부, 길이 경계값, 연관관계 null 검사, 종 코드 정규화 |
+| `PetApiTest` | 통합 | 띄움 | H2 | 22 | 인증·소유권·검증·저장·삭제 흐름 전체, 탈퇴 리스너의 트랜잭션 전제, 전각 공백이 검증 단계에서 막히는지, 종 코드의 대소문자·공백 |
 | `PetTraitServiceTest` | 통합 | 띄움 | H2 | 2 | HTTP 없이 서비스를 직접 불러, DTO를 거치지 않는 경로의 개수 제한 확인 |
 | `PetTraitConcurrencyTest` | 통합(동시성) | 띄움 | H2 | 1 | 같은 반려동물의 습관 교체가 차례로 실행되는지 (09강) |
 | `PetUpdateConcurrencyTest` | 통합(동시성) | 띄움 | H2 | 2 | 수정이 삭제·다른 수정과 겹칠 때 (09강) |
+| `MemberWithdrawalConcurrencyTest` | 통합(동시성) | 띄움 | H2 | 4 | 탈퇴가 등록·반려동물 삭제와 겹칠 때(데드락 없음), 락 타임아웃의 409 (15강) |
 
-**PostgreSQL에서도 돌려 봤다.** 테스트 DB는 H2지만, 운영 DB는 PostgreSQL이다. 임시 PostgreSQL 17 컨테이너를 띄워 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` 환경 변수를 주고 전체 테스트(62개)를 돌렸고, 동시성 테스트 3개를 포함해 모두 통과했다. 환경 변수만 바꾼 재실행은 Gradle이 "입력이 같다"며 건너뛰므로 `./gradlew test --rerun-tasks`가 필요하다. H2에서는 보이지 않는 차이가 있다(14강: `delete`의 `@Transactional`을 지우면 PostgreSQL에서만 실패하는 테스트가 하나 더 있다). 그래서 중요한 동시성·트랜잭션 변경 뒤에는 운영과 같은 DB로 한 번 돌려 보는 것이 좋다. 이 방식은 CI에 넣지 않았다. 필요해지면 Testcontainers 도입을 검토한다.
+**PostgreSQL에서도 돌려 봤다.** 테스트 DB는 H2지만, 운영 DB는 PostgreSQL이다. 임시 PostgreSQL 17 컨테이너를 띄워 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` 환경 변수를 주고 전체 테스트를 돌렸고, 동시성 테스트를 포함해 모두 통과했다(2회차 62개, 3회차 71개). 환경 변수만 바꾼 재실행은 Gradle이 "입력이 같다"며 건너뛰므로 `./gradlew test --rerun-tasks`가 필요하다. H2에서는 보이지 않는 차이가 있다(14강: `delete`의 `@Transactional`을 지우면 PostgreSQL에서만 실패하는 테스트가 하나 더 있다). 그래서 중요한 동시성·트랜잭션 변경 뒤에는 운영과 같은 DB로 한 번 돌려 보는 것이 좋다. 이 방식은 CI에 넣지 않았다. 필요해지면 Testcontainers 도입을 검토한다.
 
 PR 리뷰를 반영하면서 테스트를 늘렸다(1차 27개 → 리뷰 반영 후 43개). 동시성 테스트는 "스레드 두 개의 순서를 어떻게 강제하나"라는 별도 기술이 필요해서 09강에서 따로 다룬다. 서비스를 직접 부르는 `PetTraitServiceTest`는 "HTTP 말고 다른 곳에서 이 서비스를 부르면?"이라는 질문에 답한다. 요청 DTO의 `@Size`는 컨트롤러를 거칠 때만 실행되므로, 엔티티와 서비스의 방어선은 이 경로로만 확인할 수 있다.
 

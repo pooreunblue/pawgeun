@@ -77,6 +77,8 @@ static class Probe {
 | `PetService.getDetail` → `getOwnedPet` | 예 | 아니오 (`getOwnedPet`에는 어노테이션이 없고 클래스의 `readOnly`만) | 아니오 |
 | `PetTraitService.replaceTraits` → `petService.getOwnedPetForUpdate` | **아니오** (다른 빈) | **예** (`MANDATORY` 검사) | 해당 없음. 의도대로 작동한다 |
 | `PetTraitService.getTraits` → `petService.verifyOwnership` | 아니오 | 예 (클래스의 `readOnly`) | 해당 없음 |
+| `MemberService.delete` → `getByIdForUpdate` | 예 | 아니오 (`MANDATORY` 무시) | 아니오. `delete`가 `@Transactional`이다. 15강에서 추가한 회원 잠금 |
+| `PetService.register` → `memberService.getByIdForUpdate` | **아니오** (다른 빈) | **예** (`MANDATORY` 검사) | 해당 없음. 의도대로 작동한다 |
 | `MemberService.delete` → 이벤트 발행 → `PetService.onMemberDeleted` | 아니오 (이벤트 시스템이 프록시를 통해 호출) | 예 (`MANDATORY`) | 해당 없음. 이것이 `MANDATORY`가 가장 잘 일하는 자리다 |
 
 즉 `MANDATORY`는 **다른 빈이 부를 때만** 검사한다. `delete`와 `update`에서의 내부 호출은 `@Transactional`이 바깥에서 이미 트랜잭션을 만들어 주는 덕에 안전하지만, 이 안전은 `delete`/`update`의 어노테이션에 기대고 있다.

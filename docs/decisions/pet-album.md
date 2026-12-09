@@ -188,7 +188,7 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
 - 테스트 DB는 H2(PostgreSQL 모드)다. `SELECT ... FOR UPDATE`와 행 잠금 대기는 H2에서도 동작하지만 기본 대기 시간이 PostgreSQL과 다르다. 테스트는 잠금 대기가 H2의 대기 한도 안에서 끝나게 짠다. 같은 테스트가 PostgreSQL 17에서도 통과함을 확인했다.
 - PostgreSQL은 기본 설정에서 잠금을 무한정 기다린다. 습관 교체는 짧은 작업이라 지금은 문제없지만, 잠금을 잡은 채 외부 호출(이미지 생성 등)을 하는 코드가 생기면 대기 한도를 정해야 한다.
 - 비관적 락은 같은 반려동물에 대한 요청만 줄 세운다. 다른 반려동물이나 다른 회원의 요청에는 영향이 없다.
-- 강의 문서(`docs/lectures/03-pet-album/`)의 코드 인용이 바뀌었다. 01·02·03·05·07·08강과 README를 고쳤고, 새 개념은 [09강](../lectures/03-pet-album/09-race-condition-and-pessimistic-lock.md)(경쟁 조건과 비관적 락), [10강](../lectures/03-pet-album/10-whitespace-and-validation-consistency.md)(공백 정의 불일치), [11강](../lectures/03-pet-album/11-transaction-boundary-and-dto.md)(트랜잭션 안의 DTO 변환과 `MANDATORY`)으로 추가했다. 2차 강의는 15강부터 시작한다(12~14강은 반영하지 않은 항목의 상세 분석에 썼다).
+- 강의 문서(`docs/lectures/03-pet-album/`)의 코드 인용이 바뀌었다. 01·02·03·05·07·08강과 README를 고쳤고, 새 개념은 [09강](../lectures/03-pet-album/09-race-condition-and-pessimistic-lock.md)(경쟁 조건과 비관적 락), [10강](../lectures/03-pet-album/10-whitespace-and-validation-consistency.md)(공백 정의 불일치), [11강](../lectures/03-pet-album/11-transaction-boundary-and-dto.md)(트랜잭션 안의 DTO 변환과 `MANDATORY`)으로 추가했다. 2차 강의는 16강부터 시작한다(12~14강은 반영하지 않은 항목의 상세 분석, 15강은 3회차 반영에 썼다).
 
 ### 추후 재검토가 필요하면 (선택)
 
@@ -324,9 +324,219 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
 ### 추후 재검토가 필요하면 (선택)
 
 - 가족 공유(F15)로 여러 사람이 같은 반려동물을 고치게 되면: 잠금은 줄을 세울 뿐이라 "내가 보던 화면이 낡았다"는 사실은 알려 주지 못한다. 이때 `@Version`과 `409 Conflict`를 검토한다.
-- 등록 ↔ 탈퇴 경쟁(2-①): 12강의 해법 표를 따른다. 응답만 고치려면 `DataIntegrityViolationException`을 409로 바꾸는 전역 처리기(어느 제약인지 구분해야 한다)를 쓰고, 탈퇴 실패(순서 2)까지 없애려면 회원 행을 `delete`는 `FOR UPDATE`, `register`는 `FOR SHARE`로 잠근다. 후자는 설계만 했고 구현·검증하지 않았다.
+- ~~등록 ↔ 탈퇴 경쟁(2-①)~~ **3회차에서 회원 행 잠금으로 해결했다.** 당시 기록: 12강의 해법 표를 따른다. 응답만 고치려면 `DataIntegrityViolationException`을 409로 바꾸는 전역 처리기(어느 제약인지 구분해야 한다)를 쓰고, 탈퇴 실패(순서 2)까지 없애려면 회원 행을 `delete`는 `FOR UPDATE`, `register`는 `FOR SHARE`로 잠근다. 후자는 설계만 했고 구현·검증하지 않았다.
 - 쿼리 1개를 아끼려면: 수정의 잠금 조회를 `join fetch` + 잠금으로 바꿀 수 있다. PostgreSQL + Hibernate에서는 종 행이 잠기지 않음을 확인했지만, 바꾸기 전에 운영 DB와 같은 DB에서 `of p1_0`이 붙는지 확인하고 H2에서도 같은 SQL이 나오는지 본다.
 - 서버를 여러 대로 늘리기 전에: `SpeciesInitializer`를 Flyway로 옮긴다(12강 4절).
 - 2차의 사진 업로드처럼 한 번에 많이 저장하는 기능이 생기면: 해당 엔티티를 `SEQUENCE`로 만들고 쿼리 수 테스트를 둔다(13강).
 - 소유권 메서드가 늘어나면: 소유권 메서드를 별도 빈으로 분리해 내부 호출 문제를 구조로 없앤다(14강). 이 경우 소유권 검사가 한 클래스에 모여 있다는 이점이 줄어드는 대가를 함께 따진다.
 - CI에서 PostgreSQL로도 테스트하려면: Testcontainers 도입을 검토한다. 지금은 수동으로 한 번 확인했다.
+
+## 1차 리뷰 반영 3회차 (PR #8)
+
+상태: 확정 (2026-12-09)
+
+### 문제 / 배경
+
+PR #8의 세 번째 자동 리뷰(Gemini)를 코드와 대조했다. 코드로 반영할 항목은 다섯 개다.
+
+| 리뷰 | 내용 | 코드 대조 결과 |
+| --- | --- | --- |
+| 1-① | 탈퇴와 반려동물 작업이 겹치면 데드락이 나고, 등록과 겹치면 외래키 위반(500)이 난다 | **데드락을 직접 재현했다**(아래). 외래키 위반은 2회차에서 이미 재현했다([12강](../lectures/03-pet-album/12-check-then-act-and-db-constraints.md) 2절). |
+| 1-② | 잠금 대기 시간 제한이 없고, 잠금 실패 예외가 500이 된다 | 맞다. PostgreSQL 기본값은 무한 대기다. `GlobalExceptionHandler`에 잠금 예외 처리가 없다. |
+| 2-② | `PetResponse.from`의 주석이 실제 동작과 다르다 | 맞다. 수정 경로는 species를 지연 로딩한다. `PetService.update`의 주석("조인하면 종 행까지 잠긴다")도 2회차 실험으로 틀린 것이 확인되었다. |
+| 3-② | `speciesCode`를 정규화하지 않는다 | 맞다. PostgreSQL은 대소문자를 구분하므로 `"dog"`는 400 `SPECIES_NOT_FOUND`가 된다. |
+| 4-② | 엔티티 생성자가 필수 연관관계의 null을 검사하지 않는다 | 맞다. `Pet`의 `member`, `species`와 `PetTrait`의 `pet`, `category`가 해당한다. |
+
+**데드락 재현 (현재 코드).** 임시 테스트로 두 경로의 SQL 순서를 그대로 겹쳐 실행했다.
+
+```text
+A(탈퇴 리스너): 습관 삭제(습관 행 잠금) ──────────────▶ 반려동물 삭제 (B의 반려동물 잠금을 기다림)
+B(반려동물 삭제):          반려동물 잠금(FOR UPDATE) ──▶ 습관 삭제 (A의 습관 잠금을 기다림)
+```
+
+| DB | 결과 |
+| --- | --- |
+| H2 | B 실패: `CannotAcquireLockException` ← `Transaction 2 has been chosen as a deadlock victim` (23ms) |
+| PostgreSQL 17 | 한쪽 실패: `CannotAcquireLockException` ← `ERROR: deadlock detected` (약 1초 뒤 감지. PostgreSQL의 `deadlock_timeout` 기본값) |
+
+두 DB 모두 DB가 데드락을 감지해 한쪽을 실패시켰고, 실패한 요청은 500이 된다. 데이터는 깨지지 않는다. 같은 회원이 탈퇴와 반려동물 삭제(또는 습관 교체)를 거의 동시에 보내야 생기므로 드물다. 하지만 2회차에서 보류한 등록↔탈퇴 경쟁과 **같은 해법(회원 행 잠금)**으로 함께 풀 수 있어서 이번에 반영한다.
+
+**락 타임아웃 힌트 확인.** 리뷰가 제안한 `jakarta.persistence.lock.timeout` 힌트가 두 DB에서 실제로 동작하는지 확인했다(리뷰는 MySQL 기준이라 그대로 믿지 않았다).
+
+| DB | Hibernate가 만든 SQL | 1초 힌트로 잠긴 행을 기다린 결과 |
+| --- | --- | --- |
+| H2 | `... for update wait 1` | 약 1초 뒤 `CannotAcquireLockException` |
+| PostgreSQL 17 | `select current_setting('lock_timeout')` → `set local lock_timeout = 1000` → `... for no key update of m1_0` → 원래 값으로 되돌림 | 1015ms 뒤 `CannotAcquireLockException` ← `canceling statement due to lock timeout` |
+
+데드락과 타임아웃 모두 스프링이 `CannotAcquireLockException`(`PessimisticLockingFailureException`의 하위 클래스)으로 바꿔 준다. 저장소(`@Repository`)를 거칠 때만 이렇게 바뀐다. `EntityManager`를 직접 쓰면 바뀌지 않는다(실험 중 확인).
+
+**PostgreSQL의 잠금 강도.** 같은 실험에서 Hibernate는 `PESSIMISTIC_WRITE`를 `FOR NO KEY UPDATE`로, `PESSIMISTIC_READ`를 `FOR SHARE`로 보냈다. `FOR NO KEY UPDATE`는 외래키 검사가 거는 `FOR KEY SHARE`와 충돌하지 않는다. 그래서 탈퇴가 회원 행만 잠그면 등록의 반려동물 INSERT는 막히지 않는다. **등록도 회원 행을 명시적으로 잠가야** 둘이 줄을 선다.
+
+### 검토한 대안
+
+**1-① 데드락과 등록↔탈퇴 경쟁**
+
+| 대안 | 데드락 | 등록↔탈퇴 | 단점 |
+| --- | --- | --- | --- |
+| 아무것도 안 함 | 500 | 500 (순서 따라 등록 또는 탈퇴 실패) | - |
+| 잠금 예외·무결성 예외를 409로만 바꿈 | 409 | 409 | 요청이 여전히 실패한다. 탈퇴가 실패하는 경우가 남는다 |
+| 모든 반려동물 쓰기 경로(수정·삭제·습관 교체·등록)가 회원 행을 먼저 잠금 | 해결 | 해결 | 회원 한 명의 모든 쓰기가 한 줄로 선다. 수정·삭제·습관 교체 세 경로를 더 바꿔야 한다 |
+| **탈퇴와 등록만 회원 행을 잠그고, 탈퇴 리스너는 반려동물 행을 먼저 잠근 뒤 습관 → 반려동물 순으로 삭제 (선택)** | 해결 (잠금 순서가 모든 경로에서 회원 → 반려동물 → 습관) | 해결 | 탈퇴할 때 반려동물을 한 번 더 읽는다(잠금 조회 1회) |
+| 탈퇴를 비동기·지연 삭제로 바꿈 (표시 후 배치 삭제) | 회피 | 회피 | 구조가 크게 바뀐다. "떠날 때 바로 지운다"는 원칙과 다르다 |
+
+**등록의 회원 잠금 강도**
+
+| 대안 | PostgreSQL SQL | 장단점 |
+| --- | --- | --- |
+| **`PESSIMISTIC_WRITE` (선택)** | `FOR NO KEY UPDATE` | 탈퇴와 같은 메서드 하나로 쓴다. 같은 회원의 등록 두 건도 서로 줄을 서지만, 한 사람이 동시에 두 마리를 등록하는 일은 드물고 대기는 짧다 |
+| `PESSIMISTIC_READ` | `FOR SHARE` | 등록끼리는 동시에 진행된다. 메서드가 두 개가 되고, H2가 같은 의미로 동작하는지 따로 확인해야 한다 |
+
+**1-② 락 타임아웃**
+
+| 대안 | 범위 | 단점 |
+| --- | --- | --- |
+| **잠금 조회마다 `@QueryHints`로 3초 (선택)** | 비관적 락 조회 3개 | PostgreSQL에서 잠금 조회 1회마다 `lock_timeout` 조회·설정·복원 문장 3개가 더 나간다(실험에서 확인). 잠금 조회 말고 다른 대기(DELETE, 외래키 검사)에는 적용되지 않는다 |
+| 연결 단위 `lock_timeout` (PostgreSQL 접속 옵션) | 모든 문장 | PostgreSQL 전용 설정이라 H2 테스트로 확인할 수 없다. 운영 설정에만 들어간다 |
+| 전역 JPA 속성 `jakarta.persistence.lock.timeout` | 모든 비관적 락 | 코드에서 보이지 않는다. Hibernate 7에서의 동작을 확인하지 않았다 |
+| 타임아웃 없음 (현재) | - | PostgreSQL은 잠금을 무한정 기다린다 |
+
+이번 설계로 잠금 순서가 통일되면, 남는 긴 대기는 주로 잠금 조회 자리에서 생긴다. 그래서 잠금 조회에만 거는 방식으로 충분하다고 판단했다.
+
+**잠금 실패의 응답 코드**
+
+| 대안 | 의미 |
+| --- | --- |
+| **409 Conflict, 새 코드 `CONCURRENT_REQUEST` (선택)** | "같은 대상에 대한 다른 요청과 겹쳤다. 다시 시도하면 된다." 클라이언트가 code로 분기해 재시도할 수 있다 |
+| 503 Service Unavailable | 서버 전체가 바쁘다는 뜻에 가깝다. 한 회원의 요청끼리 겹친 상황과 맞지 않는다 |
+| 500 (현재) | 서버 버그처럼 보인다 |
+
+`PessimisticLockingFailureException`만 잡는다. 낙관적 락 예외(`ObjectOptimisticLockingFailureException`)는 이 프로젝트에서 이제 나지 않아야 하는 예외라 일부러 잡지 않는다. 나면 500과 오류 로그로 드러나게 둔다.
+
+**4-② null 검사의 응답**
+
+| 값 | 어디서 오나 | 선택 |
+| --- | --- | --- |
+| `PetTrait.category` | 클라이언트 입력 (DTO `@NotNull`이 1차 방어) | **`DomainPreconditions.requireNonNull` → 400 `INVALID_INPUT`**. `name`, `content`와 같은 대우 |
+| `Pet.member`, `Pet.species`, `PetTrait.pet` | 서버가 조회해서 넣는다 | **`Objects.requireNonNull` → `NullPointerException` → 500**. null이면 서버 버그다. 400으로 바꾸면 클라이언트 잘못처럼 보이고, `BusinessException`은 오류 로그를 남기지 않아 버그가 묻힌다 |
+
+리뷰는 모두 400을 권했지만, 값의 출처에 따라 나눴다.
+
+**3-② `speciesCode` 정규화**
+
+| 대안 | 선택 여부 |
+| --- | --- |
+| **`Species.normalizeCode`: `strip()` + `toUpperCase(Locale.ROOT)` 후 조회 (선택)** | 종 코드 규칙이 종 엔티티에 모인다. `SpeciesInitializer`의 코드(`"DOG"`)는 이미 대문자다 |
+| DB 조회를 대소문자 무시(`findByCodeIgnoreCase`) | 인덱스를 못 탈 수 있고, 공백은 여전히 못 거른다 |
+| 그대로 둠 | 앱이 `GET /api/species`의 코드를 그대로 쓰면 문제없지만, 엉뚱한 400이 생기는 여지를 남긴다 |
+
+### 선택한 방법과 이유
+
+**1. 잠금 순서를 "회원 → 반려동물 → 습관"으로 통일 (1-①)**
+
+- `MemberRepository.findByIdForUpdate`: `@Lock(PESSIMISTIC_WRITE)` + 타임아웃 힌트.
+- `MemberService.getByIdForUpdate(id)`: `@Transactional(propagation = MANDATORY)`. `getOwnedPetForUpdate`와 같은 이유다. 트랜잭션 밖에서 부르면 잠금이 곧바로 풀린다.
+- `MemberService.delete`: `getById` 대신 `getByIdForUpdate`로 회원 행을 먼저 잠근다.
+- `PetService.register`: `memberService.getById` 대신 `memberService.getByIdForUpdate`. 탈퇴 중이면 탈퇴가 끝날 때까지 기다린다. 회원이 사라졌으면 `MEMBER_NOT_FOUND`(404)가 된다. PostgreSQL이 기다린 뒤 지워진 행을 결과에서 빼는지와 H2의 동작은 테스트로 확인한다.
+- `PetService.onMemberDeleted`: 습관을 지우기 전에 이 회원의 반려동물 행을 id 순으로 먼저 잠근다(타임아웃 힌트). 설계안의 `findAllByMemberIdForUpdate`(엔티티 반환)는 구현 중 `lockIdsByMemberId`(id만 반환)로 바뀌었다(아래 "구현 중 달라진 점"). 그다음은 지금처럼 습관 → 반려동물 순으로 지운다. 반려동물 삭제·습관 교체(반려동물 → 습관)와 순서가 같아져 서로 반대로 기다릴 수 없다.
+- 수정·삭제·습관 교체는 바꾸지 않는다. 이 경로들은 회원 행을 건드리지 않고 반려동물 → 습관 순서만 쓴다. 탈퇴가 먼저 잠갔으면 기다렸다가 404, 이 경로들이 먼저 잠갔으면 탈퇴가 기다렸다가 진행한다.
+- 등록과 탈퇴는 회원 행에서 줄을 선다. 탈퇴가 먼저면 등록은 404를 받는다. 등록이 먼저면 탈퇴는 기다렸다가 방금 생긴 반려동물까지 지운다. 2회차에서 본 두 순서의 500이 모두 사라진다.
+- 일괄 삭제 쿼리(`deleteAllByMemberId`)는 그대로 둔다. 회원 행을 잠갔으므로 탈퇴 도중 이 회원의 반려동물이 새로 생길 수 없다. 그래서 "잠근 반려동물"과 "회원 id로 지우는 반려동물"이 같다. 리뷰 2-①(`IN` 서브쿼리)은 MySQL 실행 계획에 대한 우려라 반영하지 않는다.
+
+잠금 순서를 정리하면 다음과 같다.
+
+| 경로 | 회원 | 반려동물 | 습관 |
+| --- | --- | --- | --- |
+| 탈퇴 | ① 잠금 | ② 잠금 → ④ 삭제 | ③ 삭제 |
+| 등록 | ① 잠금 | ② INSERT | - |
+| 반려동물 삭제 | - | ① 잠금 → ③ 삭제 | ② 삭제 |
+| 습관 교체 | - | ① 잠금 | ② 삭제 → INSERT |
+| 반려동물 수정 | - | ① 잠금 → UPDATE | - |
+
+모든 경로가 표의 왼쪽에서 오른쪽으로만 잠근다. 오른쪽을 쥔 채 왼쪽을 기다리는 경로가 없으므로 순환 대기(데드락)가 생기지 않는다.
+
+**2. 잠금 조회 3개에 3초 타임아웃, 잠금 실패는 409 (1-②)**
+
+- 대상은 `PetRepository.findByIdAndMemberIdForUpdate`, `PetRepository.lockIdsByMemberId`, `MemberRepository.findByIdForUpdate`다.
+- 값은 공통 상수 하나로 둔다. 어노테이션 값은 컴파일 시점 상수 문자열이어야 하므로 `global`에 `LockTimeouts.DEFAULT_MILLIS = "3000"`을 둔다.
+- 3초로 정한 이유: 잠금을 쥐는 작업(수정, 삭제, 습관 교체, 탈퇴)은 모두 짧다. 3초를 기다려도 못 얻으면 비정상으로 보고 끊는 편이 요청 스레드와 커넥션을 지킨다.
+- `ErrorCode.CONCURRENT_REQUEST(409, "다른 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요.")`를 추가한다.
+- `GlobalExceptionHandler`가 `PessimisticLockingFailureException`을 이 코드로 응답하고 경고 로그(warn)를 남긴다. 데드락과 타임아웃 모두 여기에 해당한다.
+
+**3. 주석 정정 (2-②)**
+
+`PetResponse.from`: "species는 이미 로딩되어 있거나, 트랜잭션 안이라 지연 로딩할 수 있어야 한다." `PetService.update`: 2회차 실험 결과대로 고친다(조인해도 PostgreSQL + Hibernate에서는 종 행이 잠기지 않지만, 이식성과 단순함을 위해 조인하지 않는다).
+
+**4. `speciesCode` 정규화 (3-②)**
+
+`Species.normalizeCode(String)`을 두고 `register`가 조회 전에 쓴다. `" dog "`도 `DOG`로 등록된다.
+
+**5. 필수 연관관계 null 검사 (4-②)**
+
+`DomainPreconditions.requireNonNull(value, field)`를 추가한다. null이면 400 `INVALID_INPUT`과 "field는 비어 있을 수 없습니다."를 던진다. `PetTrait.category`에 쓴다. 서버가 넣는 `member`, `species`, `pet`은 `Objects.requireNonNull(value, "member")`로 검사한다.
+
+**반영하지 않는 항목**
+
+| 리뷰 | 이유 |
+| --- | --- |
+| 2-① `IN` 서브쿼리 | MySQL 실행 계획 우려. PostgreSQL에서는 문제가 없고, 회원당 반려동물은 소수다. |
+| 2-③ 전각 공백이 잠금 뒤에 걸린다 | 사실이 아니다. `@NotBlank`는 `isBlank()`로 전각 공백을 거르고, 테스트(`PetApiTest`)가 증명한다(10강). |
+| 3-① `birthDate`, `adoptedDate`를 지울 수 없다 | 맞는 지적이지만 기능 요구사항이다. 장애나 보안 문제가 아니다. 별도 작업으로 다룬다(아래 "추후 재검토"). |
+| 3-③ 메시지 조사("name는"), 영문 필드명 | 클라이언트가 분기하는 기준은 `code`다. 메시지 문구 정비는 응답 메시지 전반을 함께 볼 때 한다. |
+| 4-① `PetService`와 `PetTraitService`의 책임 경계 | 지금은 순환이 없다. 이벤트를 나누면 리스너 순서(`@Order`)까지 관리해야 해서 더 복잡해진다. 14강 재검토 항목(소유권 메서드 분리)과 함께 2차에서 본다. |
+
+### 테스트 계획
+
+새 테스트 `MemberWithdrawalConcurrencyTest`를 둔다. latch로 순서를 강제하는 기존 방식(09강, 08강)을 따른다. 모든 테스트는 **수정 전 코드에서 실패하는지 먼저 확인**한다.
+
+- [x] 탈퇴가 커밋 직전에 멈춘 사이 등록하면, 등록은 기다렸다가 `MEMBER_NOT_FOUND`를 받고 탈퇴는 성공한다. 남은 회원 0, 반려동물 0. (수정 전: 등록 성공, 탈퇴 실패)
+- [x] 등록이 커밋 직전에 멈춘 사이 탈퇴하면, 탈퇴는 기다렸다가 성공하고 방금 등록된 반려동물까지 지운다. 남은 회원 0, 반려동물 0. (수정 전: 탈퇴 실패)
+- [x] 반려동물 삭제가 반려동물을 잠근 사이 탈퇴하면, 탈퇴는 습관을 건드리기 전에 기다린다. 삭제가 끝나면 탈퇴도 성공한다(데드락 없음). (수정 전: 데드락으로 한쪽 실패)
+- [x] 다른 요청이 반려동물을 3초 넘게 잠그고 있으면, 수정 요청은 409 `CONCURRENT_REQUEST`를 받는다(`MockMvc`, 약 3초 소요).
+- [x] `" dog "`로 등록하면 201이고 `speciesCode`는 `DOG`다.
+- [x] `PetTrait`의 category가 null이면 `INVALID_INPUT`이다. `Pet`의 member나 species가 null이면 `NullPointerException`이다(`PetTest`).
+- [x] `DomainPreconditions.requireNonNull` 단위 테스트.
+- [x] 전체 테스트를 H2와 PostgreSQL 17에서 모두 실행한다. 기존 동시성 테스트(대기 500ms)는 3초 타임아웃 안에서 끝나야 한다.
+
+### 강의 문서
+
+- 새 강의 15강: 데드락과 잠금 순서, 락 타임아웃, 잠금 실패의 응답. 2차 강의는 16강부터로 미룬다.
+- 고칠 강의: 12강(등록↔탈퇴를 "고치지 않음"에서 "회원 잠금으로 해결"로), 09강(잠금 대상과 타임아웃), 14강(4절 표에 `getByIdForUpdate` 추가), 05강(탈퇴 리스너의 잠금), 08강(테스트 표), README.
+
+### 구현 중 달라진 점과 발견한 것
+
+- **탈퇴 리스너의 잠금 조회를 엔티티가 아니라 id로 바꿨다.** 설계안대로 `List<Pet> findAllByMemberIdForUpdate`를 쓰자 탈퇴 테스트가 모두 `TransientPropertyValueException`으로 실패했다. 잠금 조회가 반려동물 엔티티를 영속성 컨텍스트에 올린 상태에서, 일괄 삭제는 DB 행만 지우고 엔티티는 남긴다. 그러면 커밋 직전 flush 때 Hibernate가 "관리 중인 반려동물이 삭제 예정인 회원을 가리킨다"며 거부한다. `PetTraitRepository` 주석이 경고하던 함정(일괄 삭제 전에 엔티티를 읽어 두지 않는다)을 잠금 조회에서 놓쳤다. `select p.id ...`로 바꾸자 해결되었다. id만 고르는 조회에도 잠금 절이 붙는 것을 확인했다(H2 `... order by p1_0.id for update wait 3`, PostgreSQL `... for no key update of p1_0`). `detach`나 `@Modifying(clearAutomatically = true)`도 검토했다. 후자는 회원 엔티티까지 영속성 컨텍스트에서 내려 버려서 택하지 않았다.
+- **`Species` 생성자도 코드를 정규화한다.** 설계안은 `register`가 조회 전에 `Species.normalizeCode`를 쓰는 것만 적었다. 저장되는 코드와 조회하는 코드가 같은 규칙을 따르도록 생성자에도 같은 정규화를 넣었다. `SpeciesInitializer`의 코드는 이미 대문자라 동작은 바뀌지 않는다.
+- **`PetTest`가 회원 자리에 `null`을 넣고 있었다.** 새 null 검사로 단위 테스트 8곳이 깨질 상황이었다. 테스트용 회원 객체(`OWNER`)를 만들어 넣었다. 단위 테스트가 엔티티의 필수 값을 비워 둔 채 통과하던 것이 이번에 드러났다.
+- **"수정 전 코드에서 실패하는지"와 "하나씩 되돌려 보기"를 H2에서 확인했다.**
+
+| 되돌린 것 | 실패한 테스트 (H2) |
+| --- | --- |
+| 원래 코드 전체 | 4개 모두. 데드락 테스트는 실제 데드락(`deadlock victim`)으로, 409 테스트는 500으로 실패 |
+| 탈퇴 리스너의 반려동물 잠금만 | 데드락 테스트 |
+| 등록의 회원 잠금만 | 등록↔탈퇴 두 테스트 |
+| 탈퇴의 회원 잠금만 | 등록↔탈퇴 두 테스트 |
+| 반려동물 잠금 조회의 타임아웃 힌트만 | 409 테스트. H2 기본 대기 한도(약 2초)로 2,033ms 만에 409가 와서 "2.5초 이상" 검사에 걸렸다 |
+
+- **기다린 뒤 지워진 회원은 두 DB 모두 빈 결과를 돌려주었다.** 등록이 회원 잠금을 기다리는 동안 탈퇴가 커밋되면, 깨어난 `SELECT ... FOR UPDATE`가 빈 결과를 돌려주어 `MEMBER_NOT_FOUND`가 된다. H2와 PostgreSQL 모두 같았다(테스트로 확인).
+
+### 검증
+
+- 테스트 71개 통과 (직전 62개 + 신규 9개: `MemberWithdrawalConcurrencyTest` 4, `PetTest` 3, `PetApiTest` 1, `DomainPreconditionsTest` 1)
+- H2와 PostgreSQL 17 모두에서 전체 통과 (임시 컨테이너)
+- 수정 전 실패와 하나씩 되돌리기는 H2에서만 확인했다. 타임아웃 힌트를 뺀 409 테스트를 PostgreSQL에서 돌리면 끝나지 않고 기다릴 것으로 보지만(기본값이 무한 대기), 돌려 보지는 않았다.
+
+### 고려한 제약 사항
+
+- PostgreSQL에서 잠금 조회 1회마다 `lock_timeout`을 조회·설정·복원하는 SQL 3개가 더 나간다. 잠금 조회는 쓰기 요청에서 한 번씩만 쓰인다.
+- 타임아웃은 잠금 조회에만 걸린다. DELETE나 외래키 검사의 대기는 여전히 PostgreSQL 기본값(무한)을 따른다. 잠금 순서를 통일했으므로 기다림은 대부분 각 경로의 첫 잠금 조회에서 생긴다고 판단했다.
+- `MemberWithdrawalConcurrencyTest`의 데드락 테스트는 `PetService.delete`의 본문을 테스트 안에 풀어 썼다(잠근 직후에 멈추기 위해서다). 서비스 본문이 바뀌면 테스트도 맞춰야 한다.
+- 409 테스트는 3초 타임아웃을 실제로 기다리므로 테스트 시간이 약 3초 늘었다.
+- 2회차에서 `FOR SHARE`로 적었던 등록의 회원 잠금은 `PESSIMISTIC_WRITE`(PostgreSQL `FOR NO KEY UPDATE`)로 구현했다. 같은 회원의 등록 두 건도 서로 줄을 선다.
+- 강의 문서: 15강을 새로 쓰고, 05강(탈퇴 코드와 잠금 순서), 08강(테스트 표), 09강(함정 4·5번: 타임아웃과 "하나만 잠그므로 데드락이 없다"는 틀린 문장 정정), 10강(null 검사), 12강(등록↔탈퇴를 "해결"로), 14강(4절 표), README를 고쳤다. 2차 강의는 16강부터 시작한다.
+
+### 추후 재검토가 필요하면 (선택)
+
+- 2차에서 사진·앨범이 생기면: 잠금 순서 표(회원 → 반려동물 → 습관)에 새 테이블을 넣고, 모든 경로가 그 순서를 지키는지 확인한다(15강 2절).
+- 잠금 실패(409)가 운영에서 자주 보이면: 경고 로그의 원인(데드락인지 타임아웃인지)을 보고 잠금 순서나 잠금을 쥐는 시간을 점검한다. 3초 값도 그때 조정한다.
+- 잠금 조회 외의 대기까지 한도를 두려면: PostgreSQL 연결 옵션 `lock_timeout`을 검토한다(H2 테스트로는 확인할 수 없다).
+- 리뷰 3-①(생일·입양일을 지울 수 없음)은 기능 요구사항으로 따로 다룬다. `clearPassedDate`와 같은 방식과 `JsonNullable` 방식을 비교한다.

@@ -85,11 +85,13 @@ public record MemberDeletedEvent(Long memberId) {
 // MemberService.java
 @Transactional
 public void delete(Long id) {
-    Member member = getById(id);
+    Member member = getByIdForUpdate(id);                      // 회원 행을 잠그고 읽는다(15강)
     eventPublisher.publishEvent(new MemberDeletedEvent(id));   // 먼저 알리고
     memberRepository.delete(member);                           // 그다음 지운다
 }
 ```
+
+`getByIdForUpdate`는 회원 행을 잠근다(`SELECT ... FOR UPDATE`). 같은 회원의 반려동물 등록이 탈퇴와 겹치지 않게 줄 세우기 위해서다. 처음에는 잠그지 않는 `getById`였다. 왜 바꿨는지는 12강(문제)과 15강(해법)에 있다.
 
 "전출 신고를 받은 기관들이 정리를 끝낸 뒤, 주민등록을 말소한다." 리스너가 자식 데이터를 먼저 지워야 회원을 지울 때 외래키 위반이 없다.
 
@@ -106,7 +108,8 @@ public void delete(Long id) {
 @EventListener
 @Transactional(propagation = Propagation.MANDATORY)
 public void onMemberDeleted(MemberDeletedEvent event) {
-    petTraitRepository.deleteAllByMemberId(event.memberId());   // 손자(습관)부터
+    petRepository.lockIdsByMemberId(event.memberId());          // 반려동물 행을 먼저 잠근다(15강)
+    petTraitRepository.deleteAllByMemberId(event.memberId());   // 손자(습관)부터 지우고
     petRepository.deleteAllByMemberId(event.memberId());        // 그다음 자식(반려동물)
 }
 ```
@@ -115,6 +118,7 @@ public void onMemberDeleted(MemberDeletedEvent event) {
 - **`@Transactional(propagation = Propagation.MANDATORY)`**: 이미 진행 중인 트랜잭션에 참여한다. `PetService`가 클래스 전체에 `readOnly = true`를 걸어 두었기 때문에, 쓰기 메서드인 여기서 덮어썼다.
   - 1차 구현은 기본 전파 `REQUIRED`였다. `REQUIRED`는 "있으면 참여, 없으면 새로 시작"이다. 그래서 누군가 이 메서드를 트랜잭션 없이 부르면 **혼자 새 트랜잭션을 열어 조용히 커밋한다.** 탈퇴와 롤백을 공유한다는 이 리스너의 전제가 깨졌는데도 아무도 모른다.
   - `MANDATORY`는 "반드시 이미 있어야 하고, 없으면 `IllegalTransactionStateException`"이다. 전제를 주석이 아니라 코드가 지키게 된다. PR 리뷰를 반영해 바꿨고, 전파 속성 전반은 11강에서 다룬다.
+- **잠금 순서**: 지우기 전에 반려동물 행부터 잠근다. 반려동물 삭제·습관 교체가 "반려동물 잠금 → 습관"의 순서로 일하므로, 습관부터 손대면 서로 반대 순서로 기다리는 데드락이 난다. 지우는 순서와 잠그는 순서가 다를 수 있다는 점이 핵심이다(15강).
 - **삭제 순서**: 습관 → 반려동물. 외래키가 가리키는 쪽(부모)을 나중에 지운다. 2차에서 사진 리스너가 생기면 "사진 → 반려동물" 순서도 맞춰야 한다. 리스너가 여러 개일 때는 `@Order`로 순서를 정할 수 있다.
 
 ### 테스트
