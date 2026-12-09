@@ -53,9 +53,9 @@ JSON에는 필드마다 세 가지 상태가 있다.
 ```java
 // PetUpdateRequest.java
 public record PetUpdateRequest(
-        @Size(max = 20) @Pattern(regexp = "(?s).*\\P{javaWhitespace}.*", message = "공백만으로는 이름을 지을 수 없습니다.")
+        @Size(max = Pet.NAME_MAX_LENGTH) @Pattern(regexp = "(?s).*\\P{javaWhitespace}.*", message = "공백만으로는 이름을 지을 수 없습니다.")
         String name,
-        @Size(max = 30)
+        @Size(max = Pet.BREED_MAX_LENGTH)
         String breed,
         LocalDate birthDate,
         LocalDate adoptedDate,
@@ -86,10 +86,10 @@ public void update(String name, String breed, LocalDate birthDate, LocalDate ado
                 "passedDate와 clearPassedDate는 함께 보낼 수 없습니다.");
     }
     if (name != null) {                                   // ② null이면 건너뛴다
-        this.name = requireText(name, "name");            //    보냈다면 비어 있으면 안 된다 (10강)
+        this.name = normalizeName(name);                  //    보냈다면 비어 있으면 안 되고 길이도 확인 (10강)
     }
     if (breed != null) {
-        this.breed = blankToNull(breed);                  // ③ 빈 문자열은 "지움"
+        this.breed = normalizeBreed(breed);               // ③ 빈 문자열은 "지움"
     }
     ...
     if (clearPassedDate) {

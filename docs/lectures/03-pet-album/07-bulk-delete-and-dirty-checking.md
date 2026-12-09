@@ -29,7 +29,7 @@
 /** 변경 감지(dirty checking): 엔티티 값만 바꾸면 커밋 때 UPDATE가 나간다. save를 부르지 않는다. */
 @Transactional
 public PetResponse update(Long memberId, Long petId, PetUpdateRequest request) {
-    Pet pet = getOwnedPet(memberId, petId);   // ① 꺼내서 작업대에 올림 (스냅샷 저장)
+    Pet pet = getOwnedPetForUpdate(memberId, petId);   // ① 잠그고 꺼내서 작업대에 올림 (스냅샷 저장, 잠금은 09강)
     pet.update(...);                          // ② 작업대 위에서 값 변경
     return PetResponse.from(pet);             //    응답은 작업대 위의 (바뀐) 엔티티로 만든다
 }                                             // ③ 커밋 직전 flush: 스냅샷과 비교 → UPDATE pet SET ...

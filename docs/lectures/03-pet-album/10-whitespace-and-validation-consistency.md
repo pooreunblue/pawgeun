@@ -88,26 +88,45 @@ PATCH에서 `@NotBlank`를 못 쓰는 이유는 03강에서 봤다(null은 "안 
 ### 최종 방어선: 엔티티
 
 ```java
-// Pet.java
-/**
- * 이름은 비어 있을 수 없다. DTO 검증을 거치지 않는 경로(다른 서비스, 테스트)에서도 지켜지도록 엔티티가 마지막으로 확인한다.
- * isBlank()와 strip()은 같은 공백 정의(Character.isWhitespace)를 쓴다.
- */
-static String requireText(String value, String field) {
+// global/validation/DomainPreconditions.java
+public static String requireText(String value, String field) {
     if (value == null || value.isBlank()) {
         throw new BusinessException(ErrorCode.INVALID_INPUT, field + "는 비어 있을 수 없습니다.");
     }
     return value.strip();
 }
 
-// 생성자와 update에서
-this.name = requireText(name, "name");
+public static String requireMaxLength(String value, String field, int max) {
+    if (value != null && value.length() > max) {
+        throw new BusinessException(ErrorCode.INVALID_INPUT, field + "는 " + max + "자를 넘을 수 없습니다.");
+    }
+    return value;
+}
+
+// Pet.java: 생성자와 update에서
+this.name = DomainPreconditions.requireMaxLength(
+        DomainPreconditions.requireText(name, "name"), "name", NAME_MAX_LENGTH);
 
 // PetTrait.java
-this.content = Pet.requireText(content, "content");
+this.content = DomainPreconditions.requireMaxLength(
+        DomainPreconditions.requireText(content, "content"), "content", MAX_CONTENT_LENGTH);
 ```
 
 "비어 있는지 확인"(`isBlank`)과 "깎기"(`strip`)가 **한 메서드 안에서, 같은 정의로** 일어난다. 이 메서드를 거친 값은 절대 빈 문자열일 수 없다. 이것이 엔티티의 **불변식(invariant)**이다. 누가 어떤 경로로 엔티티를 만들든 항상 참인 성질이다.
+
+### 공통 유틸로 옮긴 이유 (2차 리뷰 반영)
+
+처음에는 `requireText`가 `Pet` 안에 있었고, `PetTrait`이 `Pet.requireText(...)`를 불러 썼다. 습관 엔티티가 반려동물 엔티티의 메서드를 빌려 쓰니 두 엔티티가 서로 얽혔다. 그리고 규칙은 반려동물과 아무 상관이 없는 "문자열 값 규칙"이다. 2차의 사진 설명, 앨범 제목도 같은 규칙을 쓸 것이다. 그래서 어느 모듈에도 속하지 않는 `global.validation.DomainPreconditions`로 옮겼다. `global.exception`이 의존 방향의 맨 아래라서 `BusinessException`을 쓰기에도 맞다.
+
+### 길이도 엔티티가 확인한다
+
+같은 원칙("DTO를 거치지 않는 경로에서도 지켜진다")을 길이에도 적용했다. 이름(20자), 품종(30자), 습관 내용(200자)이다. 처음 구현에서는 공백만 엔티티가 지키고 길이는 DTO의 `@Size`에만 있었는데, 원칙을 한쪽에만 적용한 셈이었다. 길이가 넘는 값이 DTO를 우회해 들어오면 DB 컬럼 길이에 걸려 500이 났을 것이다.
+
+길이 숫자는 한 곳에 둔다. `Pet.NAME_MAX_LENGTH`, `Pet.BREED_MAX_LENGTH`, `PetTrait.MAX_CONTENT_LENGTH`를 **DTO의 `@Size`, 엔티티의 `@Column(length)`, 엔티티 검사가 모두 같은 상수로** 쓴다. 숫자를 세 곳에 따로 적으면 한 곳만 고쳐서 어긋난다.
+
+길이는 `strip()` 뒤의 값으로 센다. DTO의 `@Size`는 원문 길이라서 앞뒤 공백이 많으면 DTO에서 먼저 걸리지만, 엔티티는 더 관대하다. 반대로는 어긋나지 않으므로 문제없다(DB에는 깎은 값이 저장된다).
+
+개수(습관 최대 30개)는 엔티티가 아니라 `PetTraitService.replaceTraits`가 확인한다. 엔티티는 한 줄씩만 알고, 목록 전체는 목록을 다루는 쪽이 안다. 이 검사는 반려동물 행을 잠그기 **전에** 한다. 어차피 거절할 요청이 열쇠를 기다리며 다른 요청을 막을 이유가 없다.
 
 ### 왜 두 곳 모두 두나
 
@@ -119,6 +138,19 @@ this.content = Pet.requireText(content, "content");
 | 역할 | 빨리, 친절하게 거절 | 무슨 일이 있어도 깨지지 않게 |
 
 DTO 검증만 있으면 1절처럼 정의가 어긋났을 때 뚫린다. 엔티티 검사만 있어도 동작은 하지만, 요청 형식만 보고 "이름은 비어 있으면 안 된다"를 알 수 없다. 두 겹을 두되, **최종 판단은 엔티티가 한다.** 실제로 이번 수정 뒤에는 DTO 정규식을 실수로 예전으로 되돌려도 엔티티 검사가 400을 낸다.
+
+### 검증이 막았는지, 엔티티가 막았는지 증명하기
+
+등록(`PetCreateRequest`)과 습관(`PetTraitsRequest`)의 `@NotBlank`는 앞에서 소스를 열어 괜찮다고 확인했다. 그런데 2차 리뷰에서 같은 지적이 다시 왔다("`@NotBlank`가 전각 공백을 통과시킨다"). 소스 인용만으로는 같은 말이 반복된다. 그래서 테스트로 남겼다.
+
+```java
+// PetApiTest.java
+call(post("/api/pets"), token, "{\"name\":\"\\u3000\",\"speciesCode\":\"DOG\"}")
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(startsWith("name: ")));     // 검증이 막았다
+```
+
+이 프로젝트의 오류 응답은 `code`와 `message` 하나뿐이다(별도의 필드 오류 목록은 없다). 그래서 "어디서 막혔는가"는 **메시지 모양**으로 구분한다. Bean Validation(`@NotBlank` 등)이 막으면 `GlobalExceptionHandler.handleValidation`이 `필드: 메시지`로 만들고, 엔티티까지 가서 막히면 `BusinessException`의 `필드는 비어 있을 수 없습니다.`가 나간다. 앞쪽 모양이면 엔티티까지 가지 않았다는 증거다. 라이브러리가 판정 방식을 바꾸면 이 테스트가 먼저 알려 준다.
 
 ### 테스트
 
@@ -154,7 +186,7 @@ API 테스트의 `"\\u3000"`은 Java 문자열 안에 `\u3000`이라는 **여섯
 1. **ASCII 공백으로만 테스트하기.** 1차 테스트는 `"   "`만 보냈다. 경계값(08강)은 숫자에만 있는 것이 아니다. 문자열 검증이라면 전각 공백, 탭, 줄바꿈, 이모지, 조합형 한글 같은 "가장자리 문자"를 함께 시험한다.
 2. **`trim()`과 `strip()`을 섞어 쓰기.** `trim()`은 Java 1.0 시절의 정의(U+0020 이하)를 쓴다. 전각 공백을 지우지 못하고, 반대로 NUL 같은 제어 문자는 지운다. 새 코드에서는 `strip()`/`isBlank()`로 통일한다. 이 프로젝트의 엔티티는 모두 `strip()` 계열을 쓴다. (2단계의 `MemberService.normalizeEmail`은 `trim()`을 쓴다. 이메일은 `@Email` 검증이 따로 형식을 막으므로 여기서는 다루지 않았다.)
 3. **검증 규칙을 DTO에만 두기.** 2차에서 사진 설명을 받는 새 API를 만들며 DTO에 검증을 빠뜨리면, 엔티티에 불변식이 없을 때 그대로 뚫린다.
-4. **라이브러리의 판정을 짐작하기.** "`@NotBlank`도 같은 문제가 있을 것"이라는 추측은 틀렸다(이 강의를 쓰기 전 리뷰 해설에서 실제로 틀렸다). 판정 기준이 중요하면 구현을 열어 보거나 테스트로 확인한다.
+4. **라이브러리의 판정을 짐작하기.** "`@NotBlank`도 같은 문제가 있을 것"이라는 추측은 틀렸다(이 강의를 쓰기 전 리뷰 해설에서 실제로 틀렸고, 2차 리뷰에서도 같은 추측이 반복되었다). 판정 기준이 중요하면 구현을 열어 보거나 테스트로 확인하고, 확인한 결과는 **테스트로 남긴다.**
 5. **보이지 않는 글자.** U+200B(폭 없는 공백)와 U+00A0(줄바꿈 없는 공백)은 `Character.isWhitespace`가 공백으로 보지 않는다. 그래서 `"\u200B"`라는 이름은 지금도 저장된다. 정의는 일관되므로 빈 문자열은 아니지만, 화면에서는 빈 이름처럼 보인다. 지금은 범위 밖으로 두었다. 필요해지면 "보이는 글자가 하나 이상"이라는 별도 규칙(예: 유니코드 범주 검사)을 엔티티에 더한다.
 
 ## 5. 대안과 비교
@@ -172,6 +204,7 @@ API 테스트의 `"\\u3000"`은 Java 문자열 안에 `\u3000`이라는 **여섯
 ## 직접 해 보기
 
 1. `PetUpdateRequest`의 정규식을 예전 `(?s).*\\S.*`로 되돌리고 `PetApiTest.전각_공백만_있는_이름으로도_수정할_수_없다`를 돌려 보자. 그래도 통과한다. 왜 그런가? 응답 본문의 `message`는 어떻게 달라지는가? 되돌리자.
-2. 1번 상태에서 `Pet.update`의 `requireText`도 예전 `name.strip()`으로 되돌려 보자. 이번에는 어떻게 되는가? 1차 구현이 정확히 이 상태였다. 되돌리자.
+2. 1번 상태에서 `Pet`의 `normalizeName`이 쓰는 `DomainPreconditions.requireText`도 예전 `name.strip()`으로 되돌려 보자. 이번에는 어떻게 되는가? 1차 구현이 정확히 이 상태였다. 되돌리자.
 3. `jshell`에서 `"\u3000".trim().isEmpty()`, `"\u3000".isBlank()`, `"\u001C".isBlank()`, `"\u200B".isBlank()`를 확인해 보자. 결과를 2절의 표와 비교하자.
-4. 생각해 보기: 2차에서 사진에 "설명"(선택 입력, 최대 500자)을 붙인다면, 빈 설명은 어떻게 다뤄야 할까? 품종(`blankToNull`)과 이름(`requireText`) 중 어느 쪽 규칙이 맞을까?
+4. `PetApiTest.전각_공백만_있는_이름으로_등록하면_검증_단계에서_막는다`의 `@NotBlank`를 잠시 지우고 돌려 보자. 응답 메시지가 어떻게 바뀌는가? 어느 방어선이 대신 막았는가?
+5. 생각해 보기: 2차에서 사진에 "설명"(선택 입력, 최대 500자)을 붙인다면, 빈 설명은 어떻게 다뤄야 할까? 품종(`blankToNull` 후 `requireMaxLength`)과 이름(`requireText`) 중 어느 쪽 규칙이 맞을까? 길이 상수는 어디에 둘까?

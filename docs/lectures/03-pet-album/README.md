@@ -20,9 +20,9 @@
 | [06](06-clock-and-date-rules.md) | 날짜 검증, `Clock` 주입, 시간대 | 벽시계를 주입받는 직원 | `ClockConfig`, `Pet.validateDates` |
 | [07](07-bulk-delete-and-dirty-checking.md) | 변경 감지와 일괄 삭제, 영속성 컨텍스트 | 작업대 위 서류와 창고 원본 | `PetService.update`, `PetTraitRepository` |
 | [08](08-testing.md) | 엔티티 단위 테스트, 테스트 격리 | 교과서 예제와 실험실 청소 | `PetTest`, `PetApiTest` |
-| [09](09-race-condition-and-pessimistic-lock.md) | 경쟁 조건, 비관적 락, 동시성 테스트 | 화이트보드를 지우고 다시 쓰는 두 사람 | `PetRepository.findByIdAndMemberIdForUpdate`, `PetTraitConcurrencyTest` |
-| [10](10-whitespace-and-validation-consistency.md) | 공백의 정의, 검증과 저장의 일관성, 엔티티 불변식 | 포장재를 다르게 아는 두 검수원 | `PetUpdateRequest`, `Pet.requireText` |
-| [11](11-transaction-boundary-and-dto.md) | 트랜잭션 안의 DTO 변환, 전파 속성 `MANDATORY` | 포장은 창고 안에서, 보호자 동반 필수 | `PetService`, `PetController` |
+| [09](09-race-condition-and-pessimistic-lock.md) | 경쟁 조건, 비관적 락, 동시성 테스트 | 화이트보드를 지우고 다시 쓰는 두 사람 | `PetRepository.findByIdAndMemberIdForUpdate`, `PetTraitConcurrencyTest`, `PetUpdateConcurrencyTest` |
+| [10](10-whitespace-and-validation-consistency.md) | 공백의 정의, 검증과 저장의 일관성, 엔티티 불변식 | 포장재를 다르게 아는 두 검수원 | `PetUpdateRequest`, `DomainPreconditions` |
+| [11](11-transaction-boundary-and-dto.md) | 트랜잭션 안의 DTO 변환, 전파 속성 `MANDATORY` | 포장은 창고 안에서, 보호자 동반 필수 | `PetService`, `SpeciesService`, `PetController` |
 
 ## 요청 흐름
 
@@ -45,7 +45,12 @@ GET /api/pets/{petId}
        → 트랜잭션 안에서 PetResponse로 변환 (11)
 
 PATCH /api/pets/{petId}
-  → getOwnedPet → pet.update(...) → 커밋 때 변경 감지로 UPDATE (03, 07)
+  → getOwnedPetForUpdate: 반려동물 행 잠금 (삭제·습관 교체와 같은 열쇠, 09)
+  → pet.update(...): 이름·품종 정리와 길이 검사, 날짜 검증 → 커밋 때 변경 감지로 UPDATE (03, 07, 10)
+  → PetResponse로 변환: 잠금 조회는 species를 조인하지 않으므로 종 이름을 단건 SELECT로 읽음 (11)
+
+GET /api/species
+  → SpeciesService.getAll: 트랜잭션 안에서 SpeciesResponse로 변환 (11)
 
 GET /api/pets/{petId}/traits
   → verifyOwnership: existsByIdAndMemberId (엔티티를 읽지 않고 소유권만) (01, 02)
@@ -53,6 +58,7 @@ GET /api/pets/{petId}/traits
 PUT /api/pets/{petId}/traits
   → getOwnedPetForUpdate: SELECT ... FOR UPDATE로 반려동물 행 잠금 (09)
        → 같은 반려동물에 대한 다른 교체·삭제는 커밋까지 대기
+  → (잠그기 전에) 목록이 null이거나 30개를 넘으면 400 (10)
   → 기존 습관을 DELETE 한 번으로 → 새 목록 저장 (07)
 
 DELETE /api/pets/{petId}

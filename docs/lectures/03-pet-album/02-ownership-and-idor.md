@@ -86,7 +86,7 @@ public void verifyOwnership(Long memberId, Long petId) {      // 있는지만 �
 
 ```java
 public PetResponse update(Long memberId, Long petId, PetUpdateRequest request) {
-    Pet pet = getOwnedPet(memberId, petId);     // ← 소유권 검사
+    Pet pet = getOwnedPetForUpdate(memberId, petId);   // ← 소유권 검사(+ 잠금, 09강)
     ...
 }
 

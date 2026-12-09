@@ -93,12 +93,12 @@ public PetResponse detail(@AuthenticationPrincipal Long memberId, @PathVariable 
 
 ```java
 // PetService.java
-public Pet getOwnedPet(Long memberId, Long petId) { ... }               // species 포함
-public Pet getOwnedPetForUpdate(Long memberId, Long petId) { ... }      // 잠금
+public Pet getOwnedPet(Long memberId, Long petId) { ... }               // species 포함, 잠그지 않음 (상세 조회)
+public Pet getOwnedPetForUpdate(Long memberId, Long petId) { ... }      // 잠금 (수정, 삭제, 습관 교체)
 public void verifyOwnership(Long memberId, Long petId) { ... }          // 존재 확인만
 ```
 
-이 메서드들은 컨트롤러가 아니라 **다른 서비스**(`PetTraitService`, 2차의 사진 서비스)가 부른다. 부르는 쪽도 `@Transactional` 안에 있으므로, 돌려받은 엔티티는 여전히 작업대 위에 있다. 엔티티를 받아야 `new PetTrait(pet, ...)`처럼 연관관계를 맺을 수 있다.
+이 메서드들은 컨트롤러가 아니라 **같은 서비스 안이나 다른 서비스**(`PetTraitService`, 2차의 사진 서비스)가 부른다. 부르는 쪽도 `@Transactional` 안에 있으므로, 돌려받은 엔티티는 여전히 작업대 위에 있다. 엔티티를 받아야 `new PetTrait(pet, ...)`처럼 연관관계를 맺을 수 있다.
 
 정리하면 규칙은 이렇다.
 
@@ -106,6 +106,14 @@ public void verifyOwnership(Long memberId, Long petId) { ... }          // 존�
 | --- | --- | --- |
 | 컨트롤러 | DTO | 트랜잭션 밖으로 나가는 값이다 |
 | 같은 트랜잭션 안의 다른 서비스 | 엔티티 | 연관관계를 맺거나 값을 바꿔야 한다 |
+
+### 종 조회도 같은 규칙으로 (2차 리뷰 반영)
+
+처음 정리할 때 `SpeciesService.getAll()`만 엔티티(`List<Species>`)를 반환하고 컨트롤러가 `SpeciesResponse::from`으로 바꾸고 있었다. `Species`에는 지연 로딩할 연관이 없어서 버그는 아니었다. 하지만 "컨트롤러가 부르는 서비스 메서드는 DTO를 돌려준다"는 규칙에 **예외가 하나** 생기면, 다음 사람이 어느 쪽이 따를 모양인지 헷갈린다. 지금은 `getAll()`도 `List<SpeciesResponse>`를 돌려준다. 규칙은 "버그가 날 때만" 적용하는 것이 아니라 예외 없이 적용해야 읽는 사람이 믿을 수 있다.
+
+### 수정은 종을 한 번 더 읽는다
+
+수정(`update`)은 잠금 조회(`getOwnedPetForUpdate`)로 반려동물을 읽는다. 이 조회는 species를 조인하지 않는다(09강). 그래서 응답을 만들 때 `pet.getSpecies()`가 처음 불리는 순간 종을 단건 SELECT로 읽어 온다. 서비스 메서드가 아직 트랜잭션 안이라서 가능한 일이다. 컨트롤러에서 변환했다면 `LazyInitializationException`이 났을 것이다. 이 변경이 안전한 것이 이 강의의 선택 덕분이다.
 
 ### 대가: 실수가 "실패"에서 "느림"으로 바뀌었다
 
