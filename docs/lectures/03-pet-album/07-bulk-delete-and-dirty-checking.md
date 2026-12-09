@@ -28,10 +28,10 @@
 // PetService.java
 /** 변경 감지(dirty checking): 엔티티 값만 바꾸면 커밋 때 UPDATE가 나간다. save를 부르지 않는다. */
 @Transactional
-public Pet update(Long memberId, Long petId, PetUpdateRequest request) {
+public PetResponse update(Long memberId, Long petId, PetUpdateRequest request) {
     Pet pet = getOwnedPet(memberId, petId);   // ① 꺼내서 작업대에 올림 (스냅샷 저장)
     pet.update(...);                          // ② 작업대 위에서 값 변경
-    return pet;
+    return PetResponse.from(pet);             //    응답은 작업대 위의 (바뀐) 엔티티로 만든다
 }                                             // ③ 커밋 직전 flush: 스냅샷과 비교 → UPDATE pet SET ...
 ```
 
@@ -100,15 +100,17 @@ petTraitRepository.findById(before.get(0).getId());   // 작업대에서 꺼내 
 
 ```java
 @Transactional
-public List<PetTrait> replaceTraits(Long memberId, Long petId, List<PetTraitsRequest.Item> items) {
-    Pet pet = petService.getOwnedPet(memberId, petId);   // 반려동물만 작업대에
-    petTraitRepository.deleteAllByPetId(pet.getId());    // 습관은 읽지 않고 창고에서 바로 삭제
+public PetTraitsResponse replaceTraits(Long memberId, Long petId, List<PetTraitsRequest.Item> items) {
+    Pet pet = petService.getOwnedPetForUpdate(memberId, petId);  // 반려동물만 작업대에 (행 잠금, 09강)
+    petTraitRepository.deleteAllByPetId(pet.getId());            // 습관은 읽지 않고 창고에서 바로 삭제
     List<PetTrait> traits = items.stream()
             .map(item -> new PetTrait(pet, item.category(), item.content()))
             .toList();
-    return petTraitRepository.saveAll(traits);           // 새 습관 저장
+    return PetTraitsResponse.from(petTraitRepository.saveAll(traits));  // 새 습관 저장
 }
 ```
+
+"지우고 다시 쓰기"에는 이 강의의 작업대 문제와 별개로 **동시에 두 요청이 들어오는 문제**가 하나 더 있다. 그래서 반려동물을 꺼낼 때 행을 잠근다. 왜 잠그지 않으면 습관이 두 배로 저장되는지는 09강에서 다룬다.
 
 이 규칙을 지키기 어려운 상황이 오면 `@Modifying(clearAutomatically = true)`로 쿼리 후 작업대를 비울 수 있다. 다만 그러면 이미 꺼내 둔 `pet`도 작업대에서 내려가서(준영속), 그 뒤의 변경 감지가 동작하지 않는다. 그래서 지금은 쓰지 않았다.
 

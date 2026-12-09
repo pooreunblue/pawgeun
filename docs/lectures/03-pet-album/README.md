@@ -5,7 +5,8 @@
 3단계는 PR 두 개로 나눴다. 이 폴더도 같은 순서로 채운다.
 
 - **1차 (01~08)**: 종, 반려동물, 습관·성격
-- **2차 (09~)**: 사진 업로드, 앨범, 타임라인 (예정)
+- **1차 리뷰 반영 (09~11)**: PR #8 자동 리뷰가 찾은 문제를 고치며 배운 개념. 01·02·03·05·07·08강도 바뀐 코드에 맞춰 고쳤다.
+- **2차 (12~)**: 사진 업로드, 앨범, 타임라인 (예정)
 
 각 강의는 2단계와 같은 순서로 썼다. **비유로 감을 잡고, 코드로 확인하고, 함정과 대안을 보고, 직접 해 본다.**
 
@@ -19,6 +20,9 @@
 | [06](06-clock-and-date-rules.md) | 날짜 검증, `Clock` 주입, 시간대 | 벽시계를 주입받는 직원 | `ClockConfig`, `Pet.validateDates` |
 | [07](07-bulk-delete-and-dirty-checking.md) | 변경 감지와 일괄 삭제, 영속성 컨텍스트 | 작업대 위 서류와 창고 원본 | `PetService.update`, `PetTraitRepository` |
 | [08](08-testing.md) | 엔티티 단위 테스트, 테스트 격리 | 교과서 예제와 실험실 청소 | `PetTest`, `PetApiTest` |
+| [09](09-race-condition-and-pessimistic-lock.md) | 경쟁 조건, 비관적 락, 동시성 테스트 | 화이트보드를 지우고 다시 쓰는 두 사람 | `PetRepository.findByIdAndMemberIdForUpdate`, `PetTraitConcurrencyTest` |
+| [10](10-whitespace-and-validation-consistency.md) | 공백의 정의, 검증과 저장의 일관성, 엔티티 불변식 | 포장재를 다르게 아는 두 검수원 | `PetUpdateRequest`, `Pet.requireText` |
+| [11](11-transaction-boundary-and-dto.md) | 트랜잭션 안의 DTO 변환, 전파 속성 `MANDATORY` | 포장은 창고 안에서, 보호자 동반 필수 | `PetService`, `PetController` |
 
 ## 요청 흐름
 
@@ -26,27 +30,37 @@
 POST /api/pets   (Authorization: Bearer ...)
   → JwtAuthenticationFilter: 토큰에서 회원 id를 꺼내 SecurityContext에 (2단계 04강)
   → PetController.register (@AuthenticationPrincipal로 회원 id, @Valid로 형식 검사)
-  → PetService.register
+  → PetService.register  ─── 트랜잭션 시작 ───
        → MemberService.getById (탈퇴한 회원의 토큰인지 확인)
        → SpeciesRepository.findByCode("DOG") (04)
-       → new Pet(...): 이름 정리, 상태 결정, 날짜 검증 (03, 06)
+       → new Pet(...): 이름 정리·빈 이름 거부, 상태 결정, 날짜 검증 (03, 06, 10)
        → PetRepository.save
-  → PetResponse (종 이름 포함, 회원 정보는 뺌)
+       → PetResponse로 변환 (종 이름 포함, 회원 정보는 뺌) (11)
+     ─── 커밋 ───  컨트롤러는 DTO만 받는다
 
 GET /api/pets/{petId}
-  → PetService.getOwnedPet: findByIdAndMemberId (02)
+  → PetService.getDetail → getOwnedPet: findWithSpeciesByIdAndMemberId (02)
        → 내 것이 아니거나 없으면 똑같이 404 PET_NOT_FOUND
        → species는 @EntityGraph로 같이 읽음 (01)
+       → 트랜잭션 안에서 PetResponse로 변환 (11)
 
 PATCH /api/pets/{petId}
   → getOwnedPet → pet.update(...) → 커밋 때 변경 감지로 UPDATE (03, 07)
 
+GET /api/pets/{petId}/traits
+  → verifyOwnership: existsByIdAndMemberId (엔티티를 읽지 않고 소유권만) (01, 02)
+
 PUT /api/pets/{petId}/traits
-  → getOwnedPet → 기존 습관을 DELETE 한 번으로 → 새 목록 저장 (07)
+  → getOwnedPetForUpdate: SELECT ... FOR UPDATE로 반려동물 행 잠금 (09)
+       → 같은 반려동물에 대한 다른 교체·삭제는 커밋까지 대기
+  → 기존 습관을 DELETE 한 번으로 → 새 목록 저장 (07)
+
+DELETE /api/pets/{petId}
+  → getOwnedPetForUpdate (잠금) → 습관 삭제 → 반려동물 삭제 (07, 09)
 
 DELETE /api/members/me  (탈퇴)
-  → MemberService.delete
-       → MemberDeletedEvent 발행 → PetService.onMemberDeleted: 습관 → 반려동물 순으로 삭제 (05)
+  → MemberService.delete  ─── 트랜잭션 시작 ───
+       → MemberDeletedEvent 발행 → PetService.onMemberDeleted (MANDATORY: 이 트랜잭션 안에서만): 습관 → 반려동물 순으로 삭제 (05, 11)
        → 회원 삭제
   → 하나라도 실패하면 전부 롤백
 ```
@@ -57,6 +71,7 @@ DELETE /api/members/me  (탈퇴)
 반려동물 등록 = 동물병원 접수: 보호자 신분(토큰)을 확인하고, 접수표에 동물 종류(종 코드)를 적고,
               날짜가 말이 되는지(내일 태어난 강아지는 없다) 확인한 뒤 차트를 만든다.
 조회         = 호텔 카드키: 내 방 번호가 아니면 "그런 방 없습니다". 남의 방이 있는지조차 알려 주지 않는다.
+습관 교체     = 회의실 열쇠: 화이트보드를 지우고 다시 쓰려면 먼저 열쇠를 가져간다. 열쇠가 없으면 문 앞에서 기다린다.
 탈퇴         = 전출 신고: 주민센터(회원)는 "이 사람 이사 갑니다"라고 알리기만 한다.
               병원, 도서관(각 모듈)이 알아서 자기 기록을 정리한다.
 ```

@@ -1,6 +1,6 @@
 # 반려동물·앨범 의사결정 기록
 
-상태: 1차 확정 (2026-11-26) · 2차 미작성
+상태: 1차 확정 (2026-11-26) · 1차 리뷰 반영 확정 (2026-12-09) · 2차 미작성
 
 3단계(F1 추억 앨범, F9 습관·성격, F13 타임라인)를 PR 두 개로 나눈다.
 
@@ -85,3 +85,114 @@ API와 테이블은 [API 목록](../design/api.md) 3단계, [ERD](../design/erd.
 - 탈퇴 이벤트 리스너가 많아지고 파일 삭제처럼 되돌릴 수 없는 작업이 생기면(2차): DB 행 삭제는 지금처럼 같은 트랜잭션, 파일 삭제는 커밋 후(`@TransactionalEventListener(AFTER_COMMIT)`, `@Transactional`이 없는 별도 클래스)로 나눈다.
 - 테스트 설정이 늘어나면: `application-test.properties` + `@ActiveProfiles("test")`로 바꿔 main 설정에 덧붙는 구조로 만든다(지금은 main 설정을 손으로 다시 적어야 한다).
 - 사진처럼 한 번에 많이 저장하는 일이 생기면: IDENTITY 전략은 JDBC 배치 INSERT를 쓸 수 없으므로 SEQUENCE 전략을 검토한다.
+
+## 1차 리뷰 반영 (PR #8)
+
+상태: 확정 (2026-12-09)
+
+### 문제 / 배경
+
+PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. 코드와 대조해 다음 다섯 개를 반영한다. 번호는 리뷰 원문의 번호다.
+
+| 번호 | 지적 | 확인 결과 |
+| --- | --- | --- |
+| 3-1 | 공백만 있는 이름이 빈 문자열로 저장됨 | **실제 버그.** `PetUpdateRequest`의 `@Pattern("(?s).*\\S.*")`에서 `\S`는 ASCII 공백만 공백으로 본다. 반면 `Pet.update`의 `strip()`은 유니코드 공백(`Character.isWhitespace`)을 지운다. 전각 공백 `"　"`은 검증을 통과한 뒤 `""`로 저장된다. |
+| 1-1 | 습관 전체 교체(PUT)를 동시에 하면 중복 저장 | **실제로 일어날 수 있다.** 요청 A의 미커밋 INSERT는 요청 B의 DELETE에 보이지 않는다. 그래서 둘 다 커밋되면 두 목록이 합쳐지고 30개 제한도 넘을 수 있다. 버튼 두 번 누르기나 재시도로 생긴다. |
+| 2-1 | species가 필요 없는 곳에서도 JOIN | 맞다. 성능 영향은 작지만 1-1과 4-1을 고치면서 조회 메서드를 용도별로 나누므로 함께 정리한다. |
+| 2-2 | 탈퇴 리스너의 트랜잭션 전제가 코드로 강제되지 않음 | 맞다. "탈퇴 트랜잭션 안에서만 실행된다"는 전제가 주석으로만 있다. |
+| 4-1 | Controller가 `@EntityGraph`에 암묵적으로 의존 | 맞다. 지금은 동작하지만, 새 조회 경로에서 `@EntityGraph`를 빠뜨리면 실행 중에 `LazyInitializationException`이 난다. 2차(사진·앨범)에서 조회 경로가 늘어나기 전에 정리한다. |
+
+반영하지 않는 항목과 이유:
+
+- **1-2 종 초기화 동시 기동**: 서버가 한 대다. Flyway를 도입할 때 함께 해결한다(1차 "추후 재검토"에 이미 있음).
+- **2-2의 `flushAutomatically`**: 탈퇴 리스너의 일괄 삭제 앞에는 flush되지 않은 변경이 없다(회원은 읽기만 했다). Hibernate는 기본 flush 모드(AUTO)에서 쿼리 전에 관련 변경을 먼저 내보낸다. 붙여도 바뀌는 것이 없어 넣지 않는다.
+- **3-2 생일·입양일 지우기**: 버그가 아니라 기획 판단이다. 필요해지면 `clearPassedDate`와 같은 방식으로 추가한다.
+- **4-2 `memberId` null**: `anyRequest().authenticated()`가 막고 있고 `토큰_없이_등록하면_401` 테스트가 이를 지킨다.
+- **5 테스트 제안**: ②는 `PetTest.수정_후의_날짜_조합도_검증한다`가, ③은 `PetApiTest.탈퇴하면_..._남의_것은_남는다`가 이미 다룬다. ① 동시성 테스트는 1-1과 함께 추가한다.
+- **리뷰 해설 정정**: 해설에서 "`@NotBlank`도 같은 구멍이 있을 수 있다"고 했다. 그러나 Hibernate Validator 9.1.5의 `@NotBlank`는 `String.isBlank()`로 판정한다(소스로 확인). `isBlank()`와 `strip()`은 같은 공백 정의를 쓰므로 등록(`PetCreateRequest`)과 습관 내용(`PetTraitsRequest`)은 안전하다.
+
+### 검토한 대안
+
+| 주제 | 대안 | 비고 |
+| --- | --- | --- |
+| 3-1 공백 판정 | 정규식에 `U` 플래그(`(?sU)`) | 리뷰 제안. `\s`가 유니코드 White_Space 기준이 되지만 `Character.isWhitespace`와 완전히 같지는 않다(예: `\u001C`~`\u001F`는 `strip()`이 지우지만 White_Space가 아니다). 정의가 여전히 두 개다. |
+|  | 정규식을 `\P{javaWhitespace}`로 (선택) | `\p{javaWhitespace}`는 정확히 `Character.isWhitespace`다. `strip()`·`isBlank()`·`@NotBlank`와 공백 정의가 하나로 맞는다. |
+|  | DTO 검증을 지우고 엔티티만 검사 | 동작은 되지만 "보냈다면 비어 있으면 안 된다"는 규칙이 요청 형식에서 안 보인다. |
+|  | 엔티티 방어 검사 추가 (선택, 위와 함께) | DTO를 거치지 않는 경로(다른 서비스, 테스트)에서도 "이름은 비어 있지 않다"는 불변식이 지켜진다. `PetTrait.content`도 같은 처리를 한다. |
+| 1-1 동시 교체 | `synchronized`나 애플리케이션 락 | 서버가 여러 대가 되면 무의미하다. |
+|  | 낙관적 락(`@Version`을 `Pet`에) | PUT 습관 교체는 `Pet` 행을 바꾸지 않으므로 버전이 오르지 않는다. 억지로 올려야 하고, 충돌 시 재시도 처리를 클라이언트나 서버가 떠안는다. |
+|  | `(pet_id, ...)` 유니크 제약 | 습관은 같은 내용을 여러 번 적을 수 있는 목록이라 걸 키가 없다. |
+|  | 부모 `Pet` 행에 비관적 락 `PESSIMISTIC_WRITE` (선택) | `SELECT ... FOR UPDATE`. 같은 반려동물에 대한 교체만 줄을 세운다. 습관이 0개여도 잠글 대상(`Pet`)이 있다. 교체는 짧은 작업이라 대기 시간이 짧다. |
+| 2-1 조회 메서드 | `getOwnedPet` 하나 유지 | 단순하지만 모든 경로가 species JOIN을 한다. |
+|  | 용도별 메서드로 분리하되 모두 `PetService` 안에 둠 (선택) | 소유권 조건(`id + memberId`)이 여전히 `PetService` 한 클래스에 모여 있어, 가족 공유(F15) 때 이 클래스만 고치면 된다는 1차 원칙이 유지된다. |
+| 2-2 리스너 전파 | 그대로 `REQUIRED` | 트랜잭션 없이 불리면 혼자 새 트랜잭션을 만들어 실행된다. 탈퇴와 롤백을 공유하지 않는다는 사실이 조용히 숨는다. |
+|  | `Propagation.MANDATORY` (선택) | 진행 중인 트랜잭션이 없으면 즉시 예외. 전제가 깨지는 순간 실패로 드러난다. |
+| 4-1 DTO 변환 위치 | Controller에서 변환 (현행) | Service가 엔티티를 넘기므로 "무엇을 미리 읽어야 하는지"를 Controller가 알아야 한다. |
+|  | Service가 트랜잭션 안에서 DTO로 변환해 반환 (선택) | 변환 시점에 영속성 컨텍스트가 살아 있다. Controller는 엔티티를 모른다. |
+|  | `open-in-view=true`로 되돌림 | 1차에서 끈 이유(요청 내내 DB 연결 점유, 지연 로딩 버그 은폐)가 그대로다. |
+
+### 선택한 방법과 이유
+
+- **3-1 공백**
+  - `PetUpdateRequest.name`의 정규식을 `(?s).*\P{javaWhitespace}.*`로 바꾼다. 검증과 `strip()`이 같은 공백 정의를 쓰게 하는 것이 핵심이다.
+  - `Pet` 생성자·`update`와 `PetTrait` 생성자에서 `strip()` 결과가 비어 있거나 값이 null이면 `INVALID_INPUT`(400)을 던진다. DTO 검증은 "빨리, 친절하게 거절"하는 1차 방어선이고, 엔티티 검사가 "어떤 경로로 와도 깨지지 않는" 최종 규칙이다.
+- **1-1 동시 교체**
+  - `PetRepository`에 `@Lock(PESSIMISTIC_WRITE)` 조회 메서드를 추가하고, `PetTraitService.replaceTraits`가 이 메서드로 반려동물을 읽는다. 잠금은 트랜잭션이 끝날(커밋·롤백) 때 풀린다.
+  - `PetService.delete`도 같은 잠금으로 읽는다. 삭제와 교체가 겹치면 교체가 이미 지워진 반려동물에 습관을 넣으려다 외래키 위반(500)이 날 수 있다. 줄을 세우면 삭제가 먼저면 교체는 404, 교체가 먼저면 삭제가 기다렸다가 모두 지운다.
+- **2-1 조회 분리** (`PetService` 안의 소유권 메서드)
+
+  | 메서드 | 저장소 호출 | 쓰는 곳 |
+  | --- | --- | --- |
+  | `getOwnedPet` (species 포함) | `findWithSpeciesByIdAndMemberId` (`@EntityGraph`) | 상세 조회, 수정 |
+  | `getOwnedPetForUpdate` (잠금) | `findByIdAndMemberIdForUpdate` (`@Lock`) | 습관 교체, 반려동물 삭제 |
+  | `verifyOwnership` (존재만) | `existsByIdAndMemberId` | 습관 조회 |
+
+  세 메서드 모두 "남의 것과 없는 것은 똑같이 `PET_NOT_FOUND`(404)"를 지킨다. 기존 `findByIdAndMemberId`는 이름이 바뀌므로 없어진다.
+- **2-2** `PetService.onMemberDeleted`에 `@Transactional(propagation = Propagation.MANDATORY)`를 붙인다.
+- **4-1 DTO 변환**
+  - Controller가 부르는 서비스 메서드는 DTO를 반환한다: `PetService.register`·`getMyPets`·`getDetail`·`update`는 `PetResponse`(목록은 `List<PetResponse>`), `PetTraitService.getTraits`·`replaceTraits`는 `PetTraitsResponse`.
+  - 다른 서비스가 쓰는 소유권 메서드(`getOwnedPet` 등)는 엔티티를 반환한다. 같은 트랜잭션 안에서만 쓰이기 때문이다.
+  - Controller는 `PetResponse.from`을 부르지 않는다. 엔티티 import가 Controller에서 사라진다.
+
+### 테스트 계획
+
+- `PetTest`: 전각 공백 이름으로 생성·수정하면 거부. `PetTrait` 내용도 같다.
+- `PetApiTest`: `PATCH`에 `"name":"　"`을 보내면 400이고 이름이 그대로다.
+- 동시성 테스트(새 클래스): 습관이 0개인 반려동물에 대해
+  1. 스레드 A가 트랜잭션을 열고 `replaceTraits`(5개)를 실행한 뒤, 커밋하지 않고 멈춘다.
+  2. 스레드 B가 `replaceTraits`(5개)를 호출한다. 잠금 때문에 **기다려야 한다**(일정 시간 끝나지 않음을 확인).
+  3. A를 커밋시키면 B가 진행해 A의 5개를 지우고 자기 5개를 넣는다. **최종 5개**여야 한다.
+  - 잠금을 빼면 이 테스트가 실패(10개)하는지 개발 중에 확인하고 결과를 확정본에 적는다. 실패하지 않는 동시성 테스트는 아무것도 지키지 않기 때문이다.
+- 기존 테스트 46개가 모두 통과해야 한다. API 응답 형태는 바뀌지 않는다.
+
+### 구현 중 달라진 점과 발견한 것
+
+- **잠금 조회에도 `MANDATORY`를 붙였다.** 설계안은 탈퇴 리스너에만 붙이기로 했다. 그런데 `getOwnedPetForUpdate`를 트랜잭션 없이 부르면 잠금을 얻자마자 풀린다. 에러 없이 보호만 사라지므로 탈퇴 리스너와 같은 이유로 강제했다. 단, 같은 클래스 안의 호출(`PetService.delete` → `getOwnedPetForUpdate`)은 프록시를 거치지 않아 검사되지 않는다. `delete`가 `@Transactional`이라 문제는 없다.
+- **4-1의 대가를 실험으로 확인했다.** DTO 변환이 트랜잭션 안으로 들어가자, 목록 조회의 `@EntityGraph`를 지워도 테스트가 통과했다. 대신 종을 읽는 SELECT가 따로 나갔다(N+1). 1차에서는 같은 실수가 `LazyInitializationException`으로 바로 드러났다. 이제 `@EntityGraph`는 "동작의 조건"이 아니라 "성능 최적화"다. 응답이 깨지는 것보다 쿼리가 느는 쪽이 낫다고 보고 설계를 유지했다. 쿼리 수 검증은 "추후 재검토"에 추가했다. 이 실험을 근거로 적힌 01강·08강의 설명도 고쳤다.
+- **동시성 테스트가 실제로 지켜 주는지 확인했다.** `@Lock`을 주석 처리하자 B가 기다리지 않고 끝났고, 습관이 10개 저장되었다(`Expected size: 5 but was: 10`). 잠금을 되돌리면 통과한다.
+- **공백 판정을 문자별로 확인했다.** JDK로 직접 실행해 보니 `\P{javaWhitespace}`는 시험한 모든 문자(U+0020, U+0009, U+3000, U+00A0, U+001C, U+200B, U+0000)에서 `isBlank()`와 정확히 반대로 판정했다. 리뷰 제안인 `(?U)\S`는 U+001C에서 어긋났다(`strip()`은 지우는데 정규식은 통과).
+- **실제 SQL을 확인했다.** 잠금 조회는 `... where p1_0.id=? and p1_0.member_id=? for update`, 소유권 확인은 `select p1_0.id from pet p1_0 where ... fetch first ? rows only`, 상세 조회는 `pet join species`로 나간다.
+- **테스트 컨텍스트**: 동시성 테스트는 MockMvc를 쓰지 않지만 `@AutoConfigureMockMvc`를 붙였다. 다른 통합 테스트와 같은 스프링 컨텍스트(같은 H2)를 재사용하게 하기 위해서다. 설정이 다르면 컨텍스트가 하나 더 뜨고, 같은 이름의 인메모리 H2에 스키마를 다시 만든다. (`PawgeunApplicationTests`는 원래부터 별도 컨텍스트를 띄운다. 이번 범위 밖이다.)
+
+### 검증
+
+- 테스트 51개 통과 (1차 46개 + 신규 5개)
+  - `PetTest` +2: 유니코드 공백 이름 거부(생성·수정), 습관 내용 공백 거부
+  - `PetApiTest` +2: 전각 공백 이름 PATCH 400 후 이름 유지, 탈퇴 리스너를 트랜잭션 밖에서 부르면 `IllegalTransactionStateException`이 나고 아무것도 지워지지 않음
+  - `PetTraitConcurrencyTest` 1: `CountDownLatch`로 A를 커밋 직전에 세우고 B가 대기하는지, 최종 5개가 모두 B의 것인지 확인
+- API 응답 형태는 바뀌지 않았다(기존 API 테스트가 그대로 통과).
+- 로컬 PostgreSQL에서는 확인하지 않았다. 잠금 동작은 H2 테스트로 확인했다.
+
+### 고려한 제약 사항
+
+- 테스트 DB는 H2(PostgreSQL 모드)다. `SELECT ... FOR UPDATE`와 행 잠금 대기는 H2에서도 동작하지만 기본 대기 시간이 PostgreSQL과 다르다. 테스트는 잠금 대기가 H2의 대기 한도 안에서 끝나게 짠다.
+- PostgreSQL은 기본 설정에서 잠금을 무한정 기다린다. 습관 교체는 짧은 작업이라 지금은 문제없지만, 잠금을 잡은 채 외부 호출(이미지 생성 등)을 하는 코드가 생기면 대기 한도를 정해야 한다.
+- 비관적 락은 같은 반려동물에 대한 요청만 줄 세운다. 다른 반려동물이나 다른 회원의 요청에는 영향이 없다.
+- 강의 문서(`docs/lectures/03-pet-album/`)의 코드 인용이 바뀌었다. 01·02·03·05·07·08강과 README를 고쳤고, 새 개념은 [09강](../lectures/03-pet-album/09-race-condition-and-pessimistic-lock.md)(경쟁 조건과 비관적 락), [10강](../lectures/03-pet-album/10-whitespace-and-validation-consistency.md)(공백 정의 불일치), [11강](../lectures/03-pet-album/11-transaction-boundary-and-dto.md)(트랜잭션 안의 DTO 변환과 `MANDATORY`)으로 추가했다. 2차 강의는 12강부터 시작한다.
+
+### 추후 재검토가 필요하면 (선택)
+
+- PATCH 동시 수정: 두 사람이 같은 반려동물을 동시에 PATCH하면 나중 요청이 앞 요청의 변경을 덮어쓴다(lost update). 가족 공유(F15)로 여러 사람이 같은 반려동물을 고치게 되면 `@Version` 낙관적 락을 검토한다.
+- 서버를 여러 대로 늘리거나 Flyway를 도입할 때: 1-2(종 초기화 경쟁)를 처리한다.
+- 2차에서 사진 목록처럼 개수가 많은 조회가 생길 때: `@EntityGraph` 누락이 더는 예외로 드러나지 않으므로, 쿼리 수를 세는 테스트(Hibernate 통계 또는 datasource-proxy)를 검토한다.
+- 보이지 않는 글자(U+200B 폭 없는 공백, U+00A0)만으로 된 이름은 빈 문자열이 아니어서 지금도 저장된다. 필요해지면 "보이는 글자가 하나 이상" 규칙을 엔티티에 더한다.

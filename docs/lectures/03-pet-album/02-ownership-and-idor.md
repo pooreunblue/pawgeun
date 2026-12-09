@@ -37,7 +37,7 @@ if (!pet.getMember().getId().equals(memberId)) {
 ### 방법 B. 조회 조건에 주인을 넣는다 (선택)
 
 ```java
-// PetRepository.java
+// 개념 예시. 실제 코드는 3절에서 용도별 세 메서드로 나뉜다.
 Optional<Pet> findByIdAndMemberId(Long id, Long memberId);
 ```
 
@@ -59,32 +59,45 @@ SELECT ... FROM pet WHERE id = ? AND member_id = ?
 
 ```java
 // PetService.java
-/**
- * 반려동물에 접근하는 모든 길은 여기를 지난다.
- * 남의 반려동물이든 없는 반려동물이든 똑같이 PET_NOT_FOUND다(존재 여부를 숨긴다).
- */
-public Pet getOwnedPet(Long memberId, Long petId) {
-    return petRepository.findByIdAndMemberId(petId, memberId)
+// 반려동물에 접근하는 모든 길은 아래 세 메서드 중 하나를 지난다.
+// 남의 반려동물이든 없는 반려동물이든 똑같이 PET_NOT_FOUND다(존재 여부를 숨긴다).
+
+public Pet getOwnedPet(Long memberId, Long petId) {            // 종까지 읽기
+    return petRepository.findWithSpeciesByIdAndMemberId(petId, memberId)
             .orElseThrow(() -> new BusinessException(ErrorCode.PET_NOT_FOUND));
+}
+
+@Transactional(propagation = Propagation.MANDATORY)
+public Pet getOwnedPetForUpdate(Long memberId, Long petId) {   // 잠그고 읽기 (09강)
+    return petRepository.findByIdAndMemberIdForUpdate(petId, memberId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.PET_NOT_FOUND));
+}
+
+public void verifyOwnership(Long memberId, Long petId) {      // 있는지만 확인
+    if (!petRepository.existsByIdAndMemberId(petId, memberId)) {
+        throw new BusinessException(ErrorCode.PET_NOT_FOUND);
+    }
 }
 ```
 
-핵심은 **"한 곳으로 모은다"**는 점이다. 상세 조회, 수정, 삭제, 습관 조회·교체가 모두 이 메서드로 반려동물을 꺼낸다.
+핵심은 **"한 곳으로 모은다"**는 점이다. 상세 조회, 수정, 삭제, 습관 조회·교체가 모두 이 세 메서드 중 하나로 소유권을 확인한다.
+
+1차 구현에서는 `getOwnedPet` 하나였다. 리뷰를 반영하면서 무엇을 읽느냐에 따라 셋으로 나눴다(01강, 09강). 메서드는 셋이 되었지만 **모두 `PetService` 한 클래스 안에 있고, 조건은 셋 다 `id + memberId`다.** "소유권 규칙이 어디에 있나?"라는 질문의 답은 여전히 한 곳이다. 나누더라도 흩어 놓지는 않는다는 것이 이 정리에서 지킨 선이다.
 
 ```java
-public Pet update(Long memberId, Long petId, PetUpdateRequest request) {
+public PetResponse update(Long memberId, Long petId, PetUpdateRequest request) {
     Pet pet = getOwnedPet(memberId, petId);     // ← 소유권 검사
     ...
 }
 
 // PetTraitService.java: 다른 서비스도 같은 문을 지난다
-public List<PetTrait> getTraits(Long memberId, Long petId) {
-    Pet pet = petService.getOwnedPet(memberId, petId);
+public PetTraitsResponse getTraits(Long memberId, Long petId) {
+    petService.verifyOwnership(memberId, petId);
     ...
 }
 ```
 
-`PetTraitService`는 `petRepository.findById`를 직접 부르지 않는다. 반려동물이 필요하면 반드시 `getOwnedPet`을 부른다. 2차의 사진 기능도 이 문을 지나게 된다.
+`PetTraitService`는 `petRepository`를 직접 부르지 않는다. 반려동물이 필요하면 반드시 `PetService`의 소유권 메서드를 부른다. 2차의 사진 기능도 이 문을 지나게 된다.
 
 ### 회원 id는 어디서 오나
 
@@ -135,10 +148,10 @@ void 남의_반려동물은_조회_수정_삭제_모두_404로_존재를_숨긴�
 
 ### 가족 공유(F15)가 오면
 
-10단계에서 "같은 반려동물을 가족이 함께 관리"하게 되면, 주인이 한 명이라는 전제가 깨진다. 그때는 `getOwnedPet`의 조회 조건만 "주인이거나 가족 구성원인가"로 바꾸면 된다. 검사를 한 곳에 모아 둔 이유가 여기에 있다.
+10단계에서 "같은 반려동물을 가족이 함께 관리"하게 되면, 주인이 한 명이라는 전제가 깨진다. 그때는 `PetService`의 소유권 메서드 세 개의 조회 조건만 "주인이거나 가족 구성원인가"로 바꾸면 된다. 검사를 한 곳에 모아 둔 이유가 여기에 있다.
 
 ## 직접 해 보기
 
-1. `PetService.getOwnedPet`을 잠깐 `petRepository.findById(petId)`로 바꾸고 `PetApiTest`를 돌려 보자. 어떤 테스트가 실패하는가? 실패 메시지를 읽고 원래대로 되돌리자.
+1. `PetService.getOwnedPet`의 조회를 잠깐 `petRepository.findById(petId)`로 바꾸고 `PetApiTest`를 돌려 보자. 어떤 테스트가 실패하는가? 실패 메시지를 읽고 원래대로 되돌리자.
 2. 회원 두 명으로 각각 로그인해 `curl`로 서로의 반려동물 id를 조회해 보자. 없는 id(999999)와 응답 본문이 완전히 같은지 비교하자.
 3. 생각해 보기: 2차에서 `DELETE /api/photos/{photoId}`를 만든다. 사진 테이블에는 회원 id가 없고 `pet_id`만 있다. 소유권은 어떻게 확인해야 할까?

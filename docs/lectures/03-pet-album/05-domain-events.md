@@ -104,7 +104,7 @@ public void delete(Long id) {
 ```java
 // PetService.java
 @EventListener
-@Transactional
+@Transactional(propagation = Propagation.MANDATORY)
 public void onMemberDeleted(MemberDeletedEvent event) {
     petTraitRepository.deleteAllByMemberId(event.memberId());   // 손자(습관)부터
     petRepository.deleteAllByMemberId(event.memberId());        // 그다음 자식(반려동물)
@@ -112,7 +112,9 @@ public void onMemberDeleted(MemberDeletedEvent event) {
 ```
 
 - **`@EventListener`**: 이 메서드가 `MemberDeletedEvent`를 받는다는 표시다. 타입으로 연결되므로 발행하는 쪽은 이 메서드의 존재를 모른다.
-- **`@Transactional`**: 이미 진행 중인 트랜잭션에 참여한다(기본 전파 `REQUIRED`). `PetService`가 클래스 전체에 `readOnly = true`를 걸어 두었기 때문에, 쓰기 메서드인 여기서 덮어썼다.
+- **`@Transactional(propagation = Propagation.MANDATORY)`**: 이미 진행 중인 트랜잭션에 참여한다. `PetService`가 클래스 전체에 `readOnly = true`를 걸어 두었기 때문에, 쓰기 메서드인 여기서 덮어썼다.
+  - 1차 구현은 기본 전파 `REQUIRED`였다. `REQUIRED`는 "있으면 참여, 없으면 새로 시작"이다. 그래서 누군가 이 메서드를 트랜잭션 없이 부르면 **혼자 새 트랜잭션을 열어 조용히 커밋한다.** 탈퇴와 롤백을 공유한다는 이 리스너의 전제가 깨졌는데도 아무도 모른다.
+  - `MANDATORY`는 "반드시 이미 있어야 하고, 없으면 `IllegalTransactionStateException`"이다. 전제를 주석이 아니라 코드가 지키게 된다. PR 리뷰를 반영해 바꿨고, 전파 속성 전반은 11강에서 다룬다.
 - **삭제 순서**: 습관 → 반려동물. 외래키가 가리키는 쪽(부모)을 나중에 지운다. 2차에서 사진 리스너가 생기면 "사진 → 반려동물" 순서도 맞춰야 한다. 리스너가 여러 개일 때는 `@Order`로 순서를 정할 수 있다.
 
 ### 테스트
@@ -168,3 +170,4 @@ DB 캐스케이드는 가장 간단하고 빠르다. 하지만 2차에서 사진
 2. 1번 상태에서 `memberRepository.delete(member);` 바로 다음 줄에 `memberRepository.flush();`를 넣어 보자. 이번에는 어떻게 되는가? 확인했으면 모두 되돌리자.
 3. `PetService.onMemberDeleted` 끝에 `throw new IllegalStateException("테스트")`를 넣고 탈퇴를 호출해 보자. 회원이 지워졌는가? 되돌리자.
 4. `@EventListener`를 `@TransactionalEventListener`로 바꾸고 테스트를 돌려 보자. 어떤 메시지와 함께 무엇이 실패하는가?
+5. `PetApiTest.탈퇴_리스너는_트랜잭션_밖에서_부르면_실패한다`를 읽고, `onMemberDeleted`의 전파를 `MANDATORY`에서 기본값으로 바꿔 돌려 보자. 테스트가 어떻게 실패하는가? 그 실패가 의미하는 "조용히 일어난 일"은 무엇인가? 되돌리자.

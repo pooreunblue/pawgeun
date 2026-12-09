@@ -86,9 +86,9 @@ SELECT * FROM species WHERE id = 1                  (같은 id면 1차 캐시 �
 
 ### 또 하나의 문제: open-in-view=false
 
-이 프로젝트는 `spring.jpa.open-in-view=false`다(2단계 05강). 트랜잭션은 서비스 메서드가 끝나면 닫힌다. 그런데 `PetResponse.from(pet)`은 **컨트롤러**에서, 즉 트랜잭션이 끝난 뒤에 불린다. 그때 LAZY 프록시를 건드리면 DB에 갈 수 없어서 `LazyInitializationException`이 난다.
+이 프로젝트는 `spring.jpa.open-in-view=false`다(2단계 05강). 트랜잭션은 서비스 메서드가 끝나면 닫힌다. 1차 구현에서는 `PetResponse.from(pet)`을 **컨트롤러**에서, 즉 트랜잭션이 끝난 뒤에 불렀다(리뷰 반영 후에는 서비스 안으로 옮겼다. 11강). 그때 LAZY 프록시를 건드리면 DB에 갈 수 없어서 `LazyInitializationException`이 난다.
 
-즉 이 프로젝트에서는 "필요한 연관 객체는 서비스 안에서 미리 읽어 둔다"가 성능 문제를 넘어 **동작의 조건**이다.
+즉 1차 구현에서는 "필요한 연관 객체는 서비스 안에서 미리 읽어 둔다"가 성능 문제를 넘어 **동작의 조건**이었다. 리뷰 반영 후에는 DTO 변환이 트랜잭션 안에서 일어나므로 빠뜨려도 동작은 한다. 다만 아래의 N+1이 조용히 생긴다. 그래서 지금은 다시 **성능의 조건**이다(11강).
 
 ### 해법: @EntityGraph
 
@@ -98,8 +98,10 @@ SELECT * FROM species WHERE id = 1                  (같은 id면 1차 캐시 �
 List<Pet> findAllByMemberIdOrderByIdAsc(Long memberId);
 
 @EntityGraph(attributePaths = "species")
-Optional<Pet> findByIdAndMemberId(Long id, Long memberId);
+Optional<Pet> findWithSpeciesByIdAndMemberId(Long id, Long memberId);
 ```
+
+메서드 이름의 `With` 부분이 눈에 띈다. Spring Data는 `find`와 `By` 사이의 글자를 무시한다. 그래서 `findWithSpeciesByIdAndMemberId`는 `findByIdAndMemberId`와 같은 조건(`id = ? and member_id = ?`)으로 해석된다. 이름에 "species도 같이 읽는다"는 사실을 드러내려고 붙였다.
 
 `@EntityGraph`는 "이 조회에서는 species를 LAZY가 아니라 같이 읽어 와"라는 **조회별 주문**이다. Hibernate는 이것을 조인 쿼리 하나로 바꾼다. 실제로 찍힌 SQL은 이렇다(열 목록은 줄였다).
 
@@ -114,14 +116,38 @@ where p1_0.member_id = ?
 `@EntityGraph`를 빼면 실제로 이렇게 된다(테스트로 확인했다).
 
 ```text
+[1차 구현: 컨트롤러에서 변환]
 select ... from pet p1_0 where p1_0.member_id=?     ← 반려동물 목록
-(컨트롤러에서 PetResponse.from 호출)
+(트랜잭션이 끝난 뒤 PetResponse.from 호출)
 → LazyInitializationException: Could not initialize proxy [Species#1] - no session
+
+[리뷰 반영 후: 서비스(트랜잭션 안)에서 변환]
+select ... from pet p1_0 where p1_0.member_id=?     ← 반려동물 목록
+select ... from species s1_0 where s1_0.id=?        ← 종마다 추가 조회 (N+1)
+→ 응답은 정상
 ```
 
 엔티티의 기본값은 LAZY로 두고, **필요한 조회에만** 함께 읽기를 붙인다. 목록 화면에서는 종이 필요하니 붙이고, 반려동물 삭제처럼 종이 필요 없는 곳에서는 붙이지 않는다.
 
-`member`에는 붙이지 않았다. 응답에 회원 정보가 없기 때문이다. `findByIdAndMemberId`의 `MemberId` 조건은 `pet.member_id` 칸만 보면 되므로 회원 테이블과 조인하지 않는다.
+`member`에는 붙이지 않았다. 응답에 회원 정보가 없기 때문이다. `findWithSpeciesByIdAndMemberId`의 `MemberId` 조건은 `pet.member_id` 칸만 보면 되므로 회원 테이블과 조인하지 않는다.
+
+### 용도별로 조회를 나누기 (리뷰 반영)
+
+1차 구현에서는 반려동물 하나를 꺼내는 조회가 `@EntityGraph`가 붙은 메서드 하나뿐이었다. 그래서 종이 필요 없는 삭제, 습관 조회·교체에서도 매번 `species`와 조인했다. PR 리뷰에서 이 점을 지적받아 용도별로 나눴다.
+
+| 조회 | 읽는 것 | 쓰는 곳 |
+| --- | --- | --- |
+| `findWithSpeciesByIdAndMemberId` | 반려동물 + 종 (조인) | 상세 조회, 수정 (응답에 종 이름이 들어간다) |
+| `findByIdAndMemberIdForUpdate` | 반려동물만, 행 잠금 | 습관 교체, 반려동물 삭제 (09강) |
+| `existsByIdAndMemberId` | 아무것도 안 읽음, 있는지만 | 습관 조회 |
+
+`exists...`는 엔티티를 만들지 않고 이런 쿼리 하나로 끝난다.
+
+```sql
+select p1_0.id from pet p1_0 where p1_0.id = ? and p1_0.member_id = ? fetch first ? rows only
+```
+
+"무엇이 필요한가"를 조회마다 정확히 주문한다는 같은 원칙을 한 단계 더 밀고 간 것이다. 다만 종 테이블은 행이 하나뿐이라 이 정리로 빨라지는 정도는 아주 작다. 진짜 이유는 다음 두 가지다. 잠금 조회(09강)를 새로 만들어야 했고, 메서드 이름만 보고도 무엇을 읽는지 알 수 있게 하고 싶었다.
 
 ## 4. 이 프로젝트의 코드 읽기
 
@@ -158,6 +184,6 @@ private Pet pet;
 ## 직접 해 보기
 
 1. `application.properties`에 `spring.jpa.show-sql=true`를 켜고 `GET /api/pets`를 호출해 보자. 조인이 들어간 SELECT가 한 번만 나가는지 확인하자.
-2. `PetRepository.findAllByMemberIdOrderByIdAsc`의 `@EntityGraph`를 지우고 `PetApiTest`를 돌려 보자. 어떤 예외가 나는가? 왜 서비스가 아니라 컨트롤러에서 나는가?
-3. 2번 상태에서 `src/test/resources/application.properties`의 `spring.jpa.open-in-view=false`를 지우고 다시 돌려 보자. 테스트가 **통과**한다. 왜 그런지, 그리고 이것이 왜 위험한지 08강에서 확인하자.
+2. `PetRepository.findAllByMemberIdOrderByIdAsc`의 `@EntityGraph`를 지우고 `spring.jpa.show-sql=true`로 `PetApiTest.내_목록에는_내_반려동물만_나온다`를 돌려 보자. 테스트는 **통과**하지만 `select ... from species s1_0 where s1_0.id=?`가 따로 찍힌다. 리뷰 반영 전(엔티티를 컨트롤러에서 DTO로 바꾸던 때)에는 같은 실험이 `LazyInitializationException`으로 실패했다. 왜 결과가 달라졌는지 11강에서 확인하자.
+3. 2번의 차이를 표로 정리해 보자. "트랜잭션 밖에서 변환"과 "트랜잭션 안에서 변환" 각각에서 `@EntityGraph`를 빠뜨리면 무엇이 일어나는가? 어느 쪽이 더 빨리 발견되는가?
 4. 생각해 보기: `Pet`에 `@OneToMany List<PetTrait> traits`를 두고 `PetResponse`에 습관까지 넣는다면, 반려동물 10마리 목록을 조회할 때 쿼리가 몇 번 나갈까?
