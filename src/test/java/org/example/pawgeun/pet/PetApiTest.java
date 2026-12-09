@@ -2,6 +2,7 @@ package org.example.pawgeun.pet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -267,6 +268,35 @@ class PetApiTest {
 
         call(get("/api/pets/" + petId), token, null)
                 .andExpect(jsonPath("$.name").value("뭉치"));
+    }
+
+    /**
+     * 등록·습관의 @NotBlank가 전각 공백을 막는다는 증거. 오류 응답은 code와 message 하나뿐이라,
+     * "어디서 막혔나"는 메시지 모양으로 안다. 검증(Bean Validation)이 막으면 "필드: 메시지",
+     * 엔티티까지 가서 막히면 "필드는 비어 있을 수 없습니다."다. 여기서는 앞쪽이어야 한다.
+     */
+    @Test
+    void 전각_공백만_있는_이름으로_등록하면_검증_단계에서_막는다() throws Exception {
+        String token = tokenOf("a@test.com");
+
+        call(post("/api/pets"), token, "{\"name\":\"\\u3000\",\"speciesCode\":\"DOG\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(startsWith("name: ")));
+        assertThat(petRepository.count()).isZero();
+    }
+
+    @Test
+    void 전각_공백만_있는_습관_내용도_검증_단계에서_막는다() throws Exception {
+        String token = tokenOf("a@test.com");
+        long petId = registerPet(token, "뭉치");
+
+        call(put("/api/pets/" + petId + "/traits"), token,
+                "{\"traits\":[{\"category\":\"HABIT\",\"content\":\"\\u3000\"}]}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(startsWith("traits[0].content: ")));
+        assertThat(petTraitRepository.count()).isZero();
     }
 
     // ---------- 습관·성격 ----------

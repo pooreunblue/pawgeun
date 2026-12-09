@@ -63,6 +63,32 @@ class PetTest {
     }
 
     @Test
+    void 이름_품종_습관_내용은_경계값까지_허용하고_넘으면_거부한다() {
+        Pet pet = pet(null, null, null);
+
+        // 이름 20자, 품종 30자는 허용. 21자, 31자는 거부(생성과 수정 모두)
+        assertThat(new Pet(null, DOG, "가".repeat(Pet.NAME_MAX_LENGTH), "나".repeat(Pet.BREED_MAX_LENGTH),
+                null, null, null, TODAY).getName()).hasSize(20);
+        assertThatThrownBy(() -> new Pet(null, DOG, "가".repeat(21), null, null, null, null, TODAY))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("name");
+        assertThatThrownBy(() -> new Pet(null, DOG, "뭉치", "나".repeat(31), null, null, null, TODAY))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("breed");
+        assertThatThrownBy(() -> pet.update("가".repeat(21), null, null, null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("name");
+        assertThatThrownBy(() -> pet.update(null, "나".repeat(31), null, null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("breed");
+        assertThat(pet.getName()).isEqualTo("뭉치");
+
+        // 길이는 앞뒤 공백을 뗀 값으로 센다
+        assertThat(new Pet(null, DOG, " " + "가".repeat(20) + " ", null, null, null, null, TODAY).getName()).hasSize(20);
+
+        // 습관 내용 200자는 허용, 201자는 거부
+        assertThat(new PetTrait(pet, TraitCategory.HABIT, "가".repeat(PetTrait.MAX_CONTENT_LENGTH)).getContent()).hasSize(200);
+        assertThatThrownBy(() -> new PetTrait(pet, TraitCategory.HABIT, "가".repeat(201)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("content");
+    }
+
+    @Test
     void 미래_날짜는_거부한다() {
         assertThatThrownBy(() -> pet(TODAY.plusDays(1), null, null))
                 .isInstanceOf(BusinessException.class)

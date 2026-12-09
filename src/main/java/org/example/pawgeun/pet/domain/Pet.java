@@ -19,6 +19,7 @@ import lombok.NoArgsConstructor;
 import org.example.pawgeun.global.entity.BaseTimeEntity;
 import org.example.pawgeun.global.exception.BusinessException;
 import org.example.pawgeun.global.exception.ErrorCode;
+import org.example.pawgeun.global.validation.DomainPreconditions;
 import org.example.pawgeun.member.domain.Member;
 
 @Getter
@@ -26,6 +27,10 @@ import org.example.pawgeun.member.domain.Member;
 @Table(name = "pet", indexes = @Index(name = "idx_pet_member", columnList = "member_id"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Pet extends BaseTimeEntity {
+
+    /** DTO의 @Size, 컬럼 길이, 엔티티 검사가 모두 이 상수를 쓴다. 한쪽만 바꿔서 어긋날 수 없다. */
+    public static final int NAME_MAX_LENGTH = 20;
+    public static final int BREED_MAX_LENGTH = 30;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -40,11 +45,11 @@ public class Pet extends BaseTimeEntity {
     @JoinColumn(name = "species_id", nullable = false)
     private Species species;
 
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = NAME_MAX_LENGTH)
     private String name;
 
     /** 품종. 모르면 비워 둔다. */
-    @Column(length = 30)
+    @Column(length = BREED_MAX_LENGTH)
     private String breed;
 
     private LocalDate birthDate;
@@ -63,8 +68,8 @@ public class Pet extends BaseTimeEntity {
                LocalDate birthDate, LocalDate adoptedDate, LocalDate passedDate, LocalDate today) {
         this.member = member;
         this.species = species;
-        this.name = requireText(name, "name");
-        this.breed = blankToNull(breed);
+        this.name = normalizeName(name);
+        this.breed = normalizeBreed(breed);
         this.birthDate = birthDate;
         this.adoptedDate = adoptedDate;
         changePassedDate(passedDate);
@@ -83,10 +88,10 @@ public class Pet extends BaseTimeEntity {
                     "passedDate와 clearPassedDate는 함께 보낼 수 없습니다.");
         }
         if (name != null) {
-            this.name = requireText(name, "name");
+            this.name = normalizeName(name);
         }
         if (breed != null) {
-            this.breed = blankToNull(breed); // 빈 문자열을 보내면 품종을 지운다
+            this.breed = normalizeBreed(breed); // 빈 문자열을 보내면 품종을 지운다
         }
         if (birthDate != null) {
             this.birthDate = birthDate;
@@ -132,15 +137,15 @@ public class Pet extends BaseTimeEntity {
         }
     }
 
-    /**
-     * 이름은 비어 있을 수 없다. DTO 검증을 거치지 않는 경로(다른 서비스, 테스트)에서도 지켜지도록 엔티티가 마지막으로 확인한다.
-     * isBlank()와 strip()은 같은 공백 정의(Character.isWhitespace)를 쓴다.
-     */
-    static String requireText(String value, String field) {
-        if (value == null || value.isBlank()) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT, field + "는 비어 있을 수 없습니다.");
-        }
-        return value.strip();
+    /** 이름: 필수, 앞뒤 공백을 떼고, 길이는 떼낸 값으로 센다. DTO를 거치지 않는 경로에서도 지켜진다. */
+    private static String normalizeName(String name) {
+        return DomainPreconditions.requireMaxLength(
+                DomainPreconditions.requireText(name, "name"), "name", NAME_MAX_LENGTH);
+    }
+
+    /** 품종: 선택. 비어 있으면 null, 아니면 앞뒤 공백을 떼고 길이를 확인한다. */
+    private static String normalizeBreed(String breed) {
+        return DomainPreconditions.requireMaxLength(blankToNull(breed), "breed", BREED_MAX_LENGTH);
     }
 
     private static String blankToNull(String value) {

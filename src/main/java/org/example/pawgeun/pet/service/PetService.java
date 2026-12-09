@@ -58,10 +58,15 @@ public class PetService {
         return PetResponse.from(getOwnedPet(memberId, petId));
     }
 
-    /** 변경 감지(dirty checking): 엔티티 값만 바꾸면 커밋 때 UPDATE가 나간다. save를 부르지 않는다. */
+    /**
+     * 변경 감지(dirty checking): 엔티티 값만 바꾸면 커밋 때 UPDATE가 나간다. save를 부르지 않는다.
+     * 삭제·습관 교체와 같은 열쇠(행 잠금)를 쓴다. 잠그지 않으면 읽은 직후 삭제가 커밋될 때
+     * UPDATE가 0행이 되어 500이 나고, 두 수정이 겹치면 앞 요청의 변경이 사라진다(09강).
+     * 잠금 조회는 species를 조인하지 않으므로(조인하면 종 행까지 잠긴다) 종 이름은 응답을 만들 때 읽는다.
+     */
     @Transactional
     public PetResponse update(Long memberId, Long petId, PetUpdateRequest request) {
-        Pet pet = getOwnedPet(memberId, petId);
+        Pet pet = getOwnedPetForUpdate(memberId, petId);
         pet.update(request.name(), request.breed(), request.birthDate(), request.adoptedDate(),
                 request.passedDate(), request.shouldClearPassedDate(), today());
         return PetResponse.from(pet);
@@ -81,7 +86,7 @@ public class PetService {
     // 가족 공유(F15)가 생기면 이 세 메서드의 조건만 넓히면 된다.
     // 엔티티를 돌려주는 메서드는 같은 트랜잭션 안의 다른 서비스가 쓰는 용도다.
 
-    /** species까지 읽는다. 응답에 종 이름이 필요한 경로(상세, 수정)용. */
+    /** species까지 읽는다. 잠그지 않는 조회(상세)용. */
     public Pet getOwnedPet(Long memberId, Long petId) {
         return petRepository.findWithSpeciesByIdAndMemberId(petId, memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PET_NOT_FOUND));

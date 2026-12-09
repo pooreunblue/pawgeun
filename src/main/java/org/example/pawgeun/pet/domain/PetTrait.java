@@ -16,6 +16,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.example.pawgeun.global.entity.BaseTimeEntity;
+import org.example.pawgeun.global.validation.DomainPreconditions;
 
 /**
  * 습관·성격 한 줄. Pet → PetTrait 방향의 컬렉션은 두지 않는다(단방향).
@@ -48,6 +49,7 @@ public class PetTrait extends BaseTimeEntity {
     public PetTrait(Pet pet, TraitCategory category, String content) {
         this.pet = pet;
         this.category = category;
-        this.content = Pet.requireText(content, "content");
+        this.content = DomainPreconditions.requireMaxLength(
+                DomainPreconditions.requireText(content, "content"), "content", MAX_CONTENT_LENGTH);
     }
 }

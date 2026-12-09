@@ -1,0 +1,36 @@
+package org.example.pawgeun.global.validation;
+
+import org.example.pawgeun.global.exception.BusinessException;
+import org.example.pawgeun.global.exception.ErrorCode;
+
+/**
+ * 엔티티가 스스로 지키는 값 규칙. 요청 DTO의 검증(@NotBlank, @Size)은 빨리 거절하는 1차 방어선이고,
+ * 이 클래스는 DTO를 거치지 않는 경로(다른 서비스, 테스트)에서도 깨지지 않게 하는 최종 방어선이다.
+ * 모듈과 무관한 규칙이라 global에 둔다. 위반하면 400 INVALID_INPUT과 이유 메시지를 던진다.
+ */
+public final class DomainPreconditions {
+
+    private DomainPreconditions() {
+    }
+
+    /**
+     * 비어 있거나 공백뿐이면 거부하고, 아니면 앞뒤 공백을 뗀 값을 돌려준다.
+     * isBlank()와 strip()은 같은 공백 정의(Character.isWhitespace)를 쓰므로,
+     * 통과한 값은 깎인 뒤에도 빈 문자열일 수 없다(10강).
+     */
+    public static String requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, field + "는 비어 있을 수 없습니다.");
+        }
+        return value.strip();
+    }
+
+    /** 최대 길이(글자 수)를 넘으면 거부한다. null은 "값 없음"이라 통과시킨다(필수 여부는 requireText가 본다). */
+    public static String requireMaxLength(String value, String field, int max) {
+        if (value != null && value.length() > max) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    field + "는 " + max + "자를 넘을 수 없습니다.");
+        }
+        return value;
+    }
+}

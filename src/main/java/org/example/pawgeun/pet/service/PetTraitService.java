@@ -2,6 +2,8 @@ package org.example.pawgeun.pet.service;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.example.pawgeun.global.exception.BusinessException;
+import org.example.pawgeun.global.exception.ErrorCode;
 import org.example.pawgeun.pet.domain.Pet;
 import org.example.pawgeun.pet.domain.PetTrait;
 import org.example.pawgeun.pet.dto.PetTraitsRequest;
@@ -33,6 +35,11 @@ public class PetTraitService {
      */
     @Transactional
     public PetTraitsResponse replaceTraits(Long memberId, Long petId, List<PetTraitsRequest.Item> items) {
+        // 목록 규칙은 목록을 아는 여기서 확인한다(엔티티는 한 줄씩만 안다). 거절할 요청은 잠그기 전에 거절한다.
+        if (items == null || items.size() > PetTrait.MAX_COUNT) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT,
+                    "습관·성격은 최대 " + PetTrait.MAX_COUNT + "개까지 등록할 수 있습니다.");
+        }
         Pet pet = petService.getOwnedPetForUpdate(memberId, petId);
         petTraitRepository.deleteAllByPetId(pet.getId());
         List<PetTrait> traits = items.stream()

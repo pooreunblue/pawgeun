@@ -18,6 +18,6 @@ public class SpeciesController {
 
     @GetMapping
     public List<SpeciesResponse> list() {
-        return speciesService.getAll().stream().map(SpeciesResponse::from).toList();
+        return speciesService.getAll();
     }
 }

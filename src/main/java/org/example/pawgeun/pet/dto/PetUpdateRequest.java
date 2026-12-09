@@ -3,6 +3,7 @@ package org.example.pawgeun.pet.dto;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import org.example.pawgeun.pet.domain.Pet;
 
 /**
  * 부분 수정. 보내지 않은(null) 필드는 그대로 둔다.
@@ -14,10 +15,10 @@ public record PetUpdateRequest(
         // @NotBlank는 null도 거부하므로 쓸 수 없다. "보냈다면 공백만은 안 된다"를 정규식으로 표현한다.
         // \P{javaWhitespace}는 Character.isWhitespace가 아닌 글자다. Pet이 쓰는 strip()과 공백 정의가 같다.
         // (\S는 ASCII 공백만 공백으로 봐서, 전각 공백 "\u3000"이 통과한 뒤 strip()으로 ""이 됐었다.)
-        @Size(max = 20) @Pattern(regexp = "(?s).*\\P{javaWhitespace}.*", message = "공백만으로는 이름을 지을 수 없습니다.")
+        @Size(max = Pet.NAME_MAX_LENGTH) @Pattern(regexp = "(?s).*\\P{javaWhitespace}.*", message = "공백만으로는 이름을 지을 수 없습니다.")
         String name,
 
-        @Size(max = 30)
+        @Size(max = Pet.BREED_MAX_LENGTH)
         String breed,
 
         LocalDate birthDate,
