@@ -6,7 +6,8 @@
 
 - **1차 (01~08)**: 종, 반려동물, 습관·성격
 - **1차 리뷰 반영 (09~11)**: PR #8 자동 리뷰가 찾은 문제를 고치며 배운 개념. 01·02·03·05·07·08강도 바뀐 코드에 맞춰 고쳤다.
-- **2차 (12~)**: 사진 업로드, 앨범, 타임라인 (예정)
+- **2차 리뷰 반영 후속 분석 (12~14)**: 2차 리뷰에서 코드로 고치지 않은 항목(경쟁 상태, 배치 INSERT, 캐시, 프록시)을 H2와 PostgreSQL 17에서 재현해 분석한 강의.
+- **2차 (15~)**: 사진 업로드, 앨범, 타임라인 (예정)
 
 각 강의는 2단계와 같은 순서로 썼다. **비유로 감을 잡고, 코드로 확인하고, 함정과 대안을 보고, 직접 해 본다.**
 
@@ -23,6 +24,9 @@
 | [09](09-race-condition-and-pessimistic-lock.md) | 경쟁 조건, 비관적 락, 동시성 테스트 | 화이트보드를 지우고 다시 쓰는 두 사람 | `PetRepository.findByIdAndMemberIdForUpdate`, `PetTraitConcurrencyTest`, `PetUpdateConcurrencyTest` |
 | [10](10-whitespace-and-validation-consistency.md) | 공백의 정의, 검증과 저장의 일관성, 엔티티 불변식 | 포장재를 다르게 아는 두 검수원 | `PetUpdateRequest`, `DomainPreconditions` |
 | [11](11-transaction-boundary-and-dto.md) | 트랜잭션 안의 DTO 변환, 전파 속성 `MANDATORY` | 포장은 창고 안에서, 보호자 동반 필수 | `PetService`, `SpeciesService`, `PetController` |
+| [12](12-check-then-act-and-db-constraints.md) | 확인 후 행동(Check-Then-Act) 경쟁, DB 제약, 예외 삼키기의 함정 | 예약 전화와 예약 장부 | `PetService.register`, `MemberService.signUp`, `SpeciesInitializer` |
+| [13](13-identity-batch-insert-and-reference-data-cache.md) | `IDENTITY`와 JDBC 배치, 기준 데이터 캐시 | 편지를 한 통씩 vs 묶어서 | `PetTrait`, `SpeciesController` |
+| [14](14-spring-proxy-and-self-invocation.md) | 스프링 프록시와 내부 호출(self-invocation) | 안내 데스크를 거치지 않는 직원끼리의 대화 | `PetService.delete/update`, `getOwnedPetForUpdate` |
 
 ## 요청 흐름
 

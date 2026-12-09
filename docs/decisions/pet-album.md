@@ -181,14 +181,14 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
   - `PetApiTest` +2: 전각 공백 이름 PATCH 400 후 이름 유지, 탈퇴 리스너를 트랜잭션 밖에서 부르면 `IllegalTransactionStateException`이 나고 아무것도 지워지지 않음
   - `PetTraitConcurrencyTest` 1: `CountDownLatch`로 A를 커밋 직전에 세우고 B가 대기하는지, 최종 5개가 모두 B의 것인지 확인
 - API 응답 형태는 바뀌지 않았다(기존 API 테스트가 그대로 통과).
-- 로컬 PostgreSQL에서는 확인하지 않았다. 잠금 동작은 H2 테스트로 확인했다.
+- 당시에는 H2로만 확인했다. 이후 2회차 반영 중 **PostgreSQL 17에서 전체 테스트를 돌려 모두 통과함을 확인했다**(2회차 섹션의 "검증" 참조). 이 회차의 잠금 동작(습관 교체, 삭제)도 PostgreSQL에서 통과했다.
 
 ### 고려한 제약 사항
 
-- 테스트 DB는 H2(PostgreSQL 모드)다. `SELECT ... FOR UPDATE`와 행 잠금 대기는 H2에서도 동작하지만 기본 대기 시간이 PostgreSQL과 다르다. 테스트는 잠금 대기가 H2의 대기 한도 안에서 끝나게 짠다.
+- 테스트 DB는 H2(PostgreSQL 모드)다. `SELECT ... FOR UPDATE`와 행 잠금 대기는 H2에서도 동작하지만 기본 대기 시간이 PostgreSQL과 다르다. 테스트는 잠금 대기가 H2의 대기 한도 안에서 끝나게 짠다. 같은 테스트가 PostgreSQL 17에서도 통과함을 확인했다.
 - PostgreSQL은 기본 설정에서 잠금을 무한정 기다린다. 습관 교체는 짧은 작업이라 지금은 문제없지만, 잠금을 잡은 채 외부 호출(이미지 생성 등)을 하는 코드가 생기면 대기 한도를 정해야 한다.
 - 비관적 락은 같은 반려동물에 대한 요청만 줄 세운다. 다른 반려동물이나 다른 회원의 요청에는 영향이 없다.
-- 강의 문서(`docs/lectures/03-pet-album/`)의 코드 인용이 바뀌었다. 01·02·03·05·07·08강과 README를 고쳤고, 새 개념은 [09강](../lectures/03-pet-album/09-race-condition-and-pessimistic-lock.md)(경쟁 조건과 비관적 락), [10강](../lectures/03-pet-album/10-whitespace-and-validation-consistency.md)(공백 정의 불일치), [11강](../lectures/03-pet-album/11-transaction-boundary-and-dto.md)(트랜잭션 안의 DTO 변환과 `MANDATORY`)으로 추가했다. 2차 강의는 12강부터 시작한다.
+- 강의 문서(`docs/lectures/03-pet-album/`)의 코드 인용이 바뀌었다. 01·02·03·05·07·08강과 README를 고쳤고, 새 개념은 [09강](../lectures/03-pet-album/09-race-condition-and-pessimistic-lock.md)(경쟁 조건과 비관적 락), [10강](../lectures/03-pet-album/10-whitespace-and-validation-consistency.md)(공백 정의 불일치), [11강](../lectures/03-pet-album/11-transaction-boundary-and-dto.md)(트랜잭션 안의 DTO 변환과 `MANDATORY`)으로 추가했다. 2차 강의는 15강부터 시작한다(12~14강은 반영하지 않은 항목의 상세 분석에 썼다).
 
 ### 추후 재검토가 필요하면 (선택)
 
@@ -231,7 +231,7 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
 | --- | --- | --- |
 | 1-① 수정의 잠금 | 수정을 잠금 없이 두고 `ObjectOptimisticLockingFailureException`을 404/409로 변환 | 삭제와의 충돌만 응답 코드로 해결한다. 두 수정이 겹칠 때 앞 변경이 사라지는 lost update는 그대로다. |
 |  | `Pet`에 `@Version` 낙관적 락 | 삭제 충돌과 lost update를 모두 잡지만, 모든 PATCH가 충돌 시 재시도를 처리해야 하고 응답에 버전을 실어야 한다. 지금 규모에는 과하다. |
-|  | `getOwnedPet`(species 조인)에 `@Lock`을 얹음 | `FOR UPDATE`가 조인한 `species` 행까지 잠가 같은 종의 모든 사용자의 수정이 한 줄로 설 수 있다. 리뷰도 경고한 부분이다. |
+|  | `getOwnedPet`(species 조인)에 `@Lock`을 얹음 | 리뷰는 "`FOR UPDATE`가 조인한 `species` 행까지 잠가 같은 종의 모든 사용자의 수정이 한 줄로 선다"고 경고했다. **구현 후 PostgreSQL에서 확인하니 순수 `FOR UPDATE`는 사실이지만, Hibernate가 PostgreSQL에서 만드는 SQL(`for no key update of p1_0`)은 종 행을 잠그지 않았다.** 그래서 이 경고는 이 스택에는 해당하지 않는다("구현 중 달라진 점과 발견한 것" 참조). |
 |  | 기존 잠금 조회(`getOwnedPetForUpdate`)를 그대로 사용 (선택) | `Pet`만 잠근다. 응답을 만들 때 종 이름은 지연 로딩으로 SELECT 1번이 더 나간다(11강: 트랜잭션 안이라 안전). 수정은 삭제·교체와 같은 열쇠를 쓰게 된다. |
 | 2-③ 증명 방법 | 소스 인용만 남김 | 라이브러리 구현이 바뀌면 알 수 없다. |
 |  | 등록 API와 습관 PUT에 `"\u3000"`을 보내는 통합 테스트 (선택) | 오류 응답은 메시지 문자열뿐이므로, 검증이 막으면 `content: ...`, 엔티티가 막으면 `content는 ...`로 메시지 모양이 다르다. 이 모양으로 "어디서 막혔는지"를 확인한다. |
@@ -251,7 +251,7 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
 - **1-① 수정의 잠금**
   - `PetService.update`가 `getOwnedPetForUpdate`로 반려동물을 읽는다. 수정, 삭제, 습관 교체가 모두 같은 열쇠를 쓰게 되어 09강의 원칙("같은 데이터를 고치는 모든 쓰기 경로가 같은 열쇠")이 문자 그대로 지켜진다.
   - 수정과 삭제가 겹치면 수정은 삭제가 끝날 때까지 기다린 뒤 404(`PET_NOT_FOUND`)를 받는다. 500은 사라진다. 두 수정이 겹치면 차례로 실행되어 lost update도 없어진다.
-  - 잠금 조회에는 species를 조인하지 않는다(리뷰의 경고). 종 이름은 응답을 만들 때 단건 SELECT로 읽는다.
+  - 잠금 조회에는 species를 조인하지 않는다. 종 이름은 응답을 만들 때 단건 SELECT로 읽는다. (설계 때는 리뷰의 경고를 이유로 들었으나 구현 후 그 이유가 이 스택에서는 성립하지 않음을 확인했다. 그래도 조인하지 않은 채 둔다. 이유는 아래 "구현 중 달라진 점"에 있다.)
   - 상세 조회(GET)는 잠그지 않는다. 그래서 `getOwnedPet`(species 조인)은 `getDetail` 전용이 된다.
 - **2-③** `PetApiTest`에 두 테스트를 추가한다. 등록의 이름과 습관 내용에 `"\u3000"`을 보내 400이고 메시지가 `name: ...`, `traits[0].content: ...` 모양(검증이 막음)인지 확인한다. 엔티티까지 가지 않았다는 뜻이다.
 - **4-①** `SpeciesService.getAll()`이 `List<SpeciesResponse>`를 반환하고, `SpeciesController`는 그대로 돌려준다.
@@ -277,7 +277,13 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
 - **리뷰의 "불변식 깨짐" 주장이 틀렸다는 근거를 SQL로 확인했다.** 잠금 없이 돌린 로그에 `update pet set adopted_date=?,birth_date=?,breed=?,member_id=?,name=?,...`가 찍혔다. Hibernate가 모든 칸을 쓴다는 증거다. 나중 요청이 행 전체를 덮어쓰므로 최종 상태는 나중 요청이 검증한 상태 그대로다. 사라지는 것은 앞 요청의 변경이다(lost update).
 - **수정의 잠금을 뺀 채 동시성 테스트를 돌려 실패를 확인했다.** 두 테스트가 모두 실패했고, 삭제와 겹친 쪽은 리뷰가 예고한 `ObjectOptimisticLockingFailureException: Unexpected row count (expected row count 1 but was 0)`(500)이 재현됐다. 잠금을 되돌리면 통과한다.
 - **PATCH의 실제 SQL을 확인했다.** `select ... from pet where id=? and member_id=? for update`(조인 없음) → `select ... from species where id=?` → `update pet ...` 순서다. 설계에서 예상한 대로 종 단건 SELECT가 1번 늘었다.
-- **`FOR UPDATE`가 조인한 종 행까지 잠그는지는 직접 재현하지 않았다.** 리뷰의 경고와 PostgreSQL 문서(`OF` 절로 범위를 제한하지 않으면 질의의 모든 테이블이 대상)를 근거로 조인하지 않는 쪽을 택했다. 문서에는 "문서 기준, 직접 재현하지 않음"이라고 적었다.
+- **조인한 종 행이 잠기는지 PostgreSQL 17에서 직접 확인했고, 설계 때의 이유 하나가 틀렸음을 알았다.**
+  - 순수 `FOR UPDATE` + 조인: 같은 종의 다른 반려동물을 잠그려는 요청과 종 행 UPDATE가 **2.1초 대기**했다(리뷰의 경고는 이 기준으로 맞다).
+  - `FOR UPDATE OF p` + 조인: 대기 0.1초.
+  - **Hibernate가 PostgreSQL에서 실제로 만드는 SQL**(`join fetch` + `PESSIMISTIC_WRITE`)은 `... join species ... for no key update of p1_0`이다. `OF p1_0`이 자동으로 붙고 잠금도 더 약한 `NO KEY UPDATE`라서, 조인해도 **종 행은 잠기지 않았다**(다른 반려동물 잠금 0.1초, 종 UPDATE 0.1초). 잠긴 반려동물을 가리키는 습관 INSERT도 막히지 않았다.
+  - 결론: 이 프로젝트에서는 조인해도 안전했다. 조인하지 않은 선택의 비용은 쿼리 1개(종 단건 SELECT)다. 설계안의 "조인하면 종 행이 잠긴다"는 이유는 MySQL 등을 가정한 리뷰의 경고를 그대로 받아들인 것이었고, 이 스택에서는 틀렸다.
+  - **그래도 조인하지 않은 채 유지한다.** ① 잠금 범위가 `Pet` 한 행이라 읽는 사람이 걱정할 것이 없다. ② DB나 Hibernate 버전이 바뀌면 안전이 사라질 수 있다. ③ 테스트 DB(H2)가 같은 SQL을 만드는지 확인하지 않았다. ④ 쿼리 1개의 비용은 작고 수정은 드물다. 쿼리를 아끼려면 `join fetch` + 잠금으로 바꾸되, 운영 DB와 같은 DB에서 `of p1_0` 포함 여부와 잠금 범위를 먼저 확인한다.
+- **PostgreSQL 17에서 전체 테스트(62개)를 돌려 모두 통과했다**(동시성 테스트 3개 포함). 임시 컨테이너를 띄워 환경 변수(`SPRING_DATASOURCE_URL` 등)로 DB를 바꿨다. 지난 두 회차에서 "H2로만 확인했다"고 적은 빈틈이 메워졌다. 이 방식은 CI에 넣지 않았다.
 - **오류 응답 구조 확인.** 리뷰가 말한 `fieldErrors` 형식은 이 프로젝트에 없다. 검증 실패(`handleValidation`)는 `필드: 메시지`, 엔티티 예외는 `필드는 비어 있을 수 없습니다.`로 같은 `INVALID_INPUT` 안에서 메시지 모양만 다르다. 2-③ 테스트는 이 모양으로 "검증 단계에서 막혔는가"를 확인한다.
 - **습관 개수 검사 테스트는 존재하지 않는 petId를 쓴다.** 규칙 검사가 반려동물 조회(잠금)보다 먼저라서, 걸리면 404가 아니라 400이다. 30개는 검사를 통과해 404로 이어지는 것으로 경계를 확인했다.
 - **새 동시성 테스트는 기존 `PetTraitConcurrencyTest`에 넣지 않고 `PetUpdateConcurrencyTest`로 분리했다.** 습관 교체 테스트에 수정 테스트가 섞이면 클래스 이름과 내용이 어긋난다. 설정은 같은 컨텍스트를 재사용하도록 `@AutoConfigureMockMvc`를 똑같이 붙였다.
@@ -292,7 +298,7 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
   - `PetTraitServiceTest` 2: null 목록, 31개 목록 → 400(HTTP를 거치지 않는 호출), 30개는 통과해 404
   - `PetUpdateConcurrencyTest` 2: 삭제와 겹친 수정이 기다렸다가 404, 두 수정이 겹쳐도 두 변경이 모두 남음
 - 기존 API 응답 형태는 바뀌지 않았다.
-- 로컬 PostgreSQL에서는 확인하지 않았다. 잠금 동작은 H2 테스트로 확인했다.
+- PostgreSQL 17에서 같은 테스트 62개를 돌려 모두 통과했다(위 "구현 중 달라진 점" 참조). 임시 컨테이너로 한 번 확인한 것이고, CI에는 넣지 않았다.
 
 ### 고려한 제약 사항
 
@@ -301,7 +307,26 @@ PR #8에 GitHub Actions의 Gemini 자동 리뷰가 11개 항목을 남겼다. �
 - 길이 상수를 DTO가 엔티티에서 가져오면 DTO가 `domain` 패키지를 import한다. `PetTraitsRequest`가 이미 `PetTrait.MAX_COUNT`를 쓰는 방식 그대로다.
 - 강의 문서 수정: 09강(PATCH를 "잠그지 않는 곳"에서 "잠그는 곳"으로, lost update 설명 갱신), 10강(`requireText`의 위치와 길이 검사 추가), 11강(`SpeciesService`도 DTO 반환, 상세 조회와 수정의 조회 구분), 08강(테스트 표), README(요청 흐름의 PATCH). 새 강의는 쓰지 않는다. 새 개념이 없고 기존 원칙을 빠진 곳에 적용하는 작업이기 때문이다. 대신 09강에 "수정이 왜 처음에 빠졌나"를 짧은 회고로 넣는다.
 
+### 반영하지 않은 항목의 상세 분석 (2026-12-09 추가)
+
+"반영하지 않는다"는 결정도 근거가 있어야 하므로, 2차 리뷰의 "Spring & JPA/DB 최적화"와 "동시성 및 예외 처리" 중 코드로 고치지 않은 항목을 H2와 PostgreSQL 17에서 직접 재현해 강의로 남겼다. 내용은 강의에 있고 여기에는 결론만 적는다. **모든 항목에서 결정은 바뀌지 않았다.** 다만 아래 세 가지는 분석 과정에서 알게 된 것이다.
+
+| 리뷰 항목 | 강의 | 확인한 결론 |
+| --- | --- | --- |
+| 2-① 등록 ↔ 탈퇴 | [12강](../lectures/03-pet-album/12-check-then-act-and-db-constraints.md) 2절 | **순서에 따라 결과가 반대다.** 리뷰는 "등록이 실패"만 말했는데, 반대 순서에서는 **탈퇴가 실패**한다(JPA가 회원 DELETE를 커밋 직전으로 미루기 때문). 두 순서 모두 외래키가 지켜 줘서 데이터는 일관하다. H2와 PostgreSQL 모두 같다. |
+| 2-② 종 초기화 | 12강 4절 | 리뷰가 제안한 "예외를 catch해서 무시"는 **같은 트랜잭션에서는 통하지 않는다.** Spring이 롤백 전용 표시를 해서 커밋 때 `UnexpectedRollbackException`이 나고(H2), PostgreSQL은 에러 난 트랜잭션을 아예 못 쓴다(`current transaction is aborted`). 통하는 방법은 `ON CONFLICT DO NOTHING`(PostgreSQL에서 확인), 트랜잭션 분리, Flyway 이관이다. |
+| 1-② `IDENTITY`와 배치 | [13강](../lectures/03-pet-album/13-identity-batch-insert-and-reference-data-cache.md) 1절 | PostgreSQL에서 INSERT 준비 문장 수가 `IDENTITY`는 개수와 같고(30→30, 300→300), `SEQUENCE`는 비례하지 않았다(30→3, 300→7). 시간은 참고값이다(30개 29ms 대 11ms, 300개 166ms 대 26ms. 같은 기계의 DB라 왕복이 거의 없는 최선의 조건이다). |
+| 1-③ 종 캐시 | 13강 2절 | 측정하지 않았다. 행이 1개라 이득이 작고 낡은 값 관리 비용이 크다. 필요하면 `Cache-Control` 헤더부터 시작한다. |
+| 2-④ 내부 호출과 `MANDATORY` | [14강](../lectures/03-pet-album/14-spring-proxy-and-self-invocation.md) | 내부 호출에서 `MANDATORY`가 무시되는 것을 재현했다. 그런데 `delete`의 `@Transactional`을 지워 보니 **테스트가 실패했다**(H2 1개, PostgreSQL 2개). 클래스의 `readOnly = true`가 적용되고 PostgreSQL이 읽기 전용 트랜잭션의 잠금 조회를 거부하기 때문이다. 설계 때 "지워도 조용히 깨질 것"이라 예상한 것이 틀렸다. |
+
+위 세 가지 중 하나(2-①)는 강의를 쓰기 위한 첫 실험을 **잘못 읽어서** 처음에는 "B가 실패했다"로 기록할 뻔했다. 실험 로그를 다시 보고 실제로는 반대(B 성공, A 실패)임을 확인했다. 숫자가 옳아도 해석이 틀릴 수 있다는 사례라 기록해 둔다.
+
 ### 추후 재검토가 필요하면 (선택)
 
 - 가족 공유(F15)로 여러 사람이 같은 반려동물을 고치게 되면: 잠금은 줄을 세울 뿐이라 "내가 보던 화면이 낡았다"는 사실은 알려 주지 못한다. 이때 `@Version`과 `409 Conflict`를 검토한다.
-- 등록 ↔ 탈퇴 경쟁(2-①): `DataIntegrityViolationException`을 409로 바꾸는 전역 처리기를 검토한다.
+- 등록 ↔ 탈퇴 경쟁(2-①): 12강의 해법 표를 따른다. 응답만 고치려면 `DataIntegrityViolationException`을 409로 바꾸는 전역 처리기(어느 제약인지 구분해야 한다)를 쓰고, 탈퇴 실패(순서 2)까지 없애려면 회원 행을 `delete`는 `FOR UPDATE`, `register`는 `FOR SHARE`로 잠근다. 후자는 설계만 했고 구현·검증하지 않았다.
+- 쿼리 1개를 아끼려면: 수정의 잠금 조회를 `join fetch` + 잠금으로 바꿀 수 있다. PostgreSQL + Hibernate에서는 종 행이 잠기지 않음을 확인했지만, 바꾸기 전에 운영 DB와 같은 DB에서 `of p1_0`이 붙는지 확인하고 H2에서도 같은 SQL이 나오는지 본다.
+- 서버를 여러 대로 늘리기 전에: `SpeciesInitializer`를 Flyway로 옮긴다(12강 4절).
+- 2차의 사진 업로드처럼 한 번에 많이 저장하는 기능이 생기면: 해당 엔티티를 `SEQUENCE`로 만들고 쿼리 수 테스트를 둔다(13강).
+- 소유권 메서드가 늘어나면: 소유권 메서드를 별도 빈으로 분리해 내부 호출 문제를 구조로 없앤다(14강). 이 경우 소유권 검사가 한 클래스에 모여 있다는 이점이 줄어드는 대가를 함께 따진다.
+- CI에서 PostgreSQL로도 테스트하려면: Testcontainers 도입을 검토한다. 지금은 수동으로 한 번 확인했다.

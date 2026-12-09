@@ -138,7 +138,7 @@ select ... from species s1_0 where s1_0.id=?        ← 종마다 추가 조회 
 | 조회 | 읽는 것 | 쓰는 곳 |
 | --- | --- | --- |
 | `findWithSpeciesByIdAndMemberId` | 반려동물 + 종 (조인) | 상세 조회 (응답에 종 이름이 들어가고, 잠그지 않는 조회) |
-| `findByIdAndMemberIdForUpdate` | 반려동물만, 행 잠금 | 습관 교체, 반려동물 삭제, 반려동물 수정 (09강). 수정은 응답에 종 이름이 필요하지만 조인하지 않고 따로 읽는다. 조인한 종 행까지 잠기는 것을 피하기 위해서다 |
+| `findByIdAndMemberIdForUpdate` | 반려동물만, 행 잠금 | 습관 교체, 반려동물 삭제, 반려동물 수정 (09강). 수정은 응답에 종 이름이 필요하지만 조인하지 않고 따로 읽는다. 이유는 09강에 있다(PostgreSQL + Hibernate에서는 조인해도 종 행이 잠기지 않는 것을 확인했으나, 이식성과 단순함을 위해 조인하지 않았다) |
 | `existsByIdAndMemberId` | 아무것도 안 읽음, 있는지만 | 습관 조회 |
 
 `exists...`는 엔티티를 만들지 않고 이런 쿼리 하나로 끝난다.

@@ -13,6 +13,8 @@
 | `PetTraitConcurrencyTest` | 통합(동시성) | 띄움 | H2 | 1 | 같은 반려동물의 습관 교체가 차례로 실행되는지 (09강) |
 | `PetUpdateConcurrencyTest` | 통합(동시성) | 띄움 | H2 | 2 | 수정이 삭제·다른 수정과 겹칠 때 (09강) |
 
+**PostgreSQL에서도 돌려 봤다.** 테스트 DB는 H2지만, 운영 DB는 PostgreSQL이다. 임시 PostgreSQL 17 컨테이너를 띄워 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` 환경 변수를 주고 전체 테스트(62개)를 돌렸고, 동시성 테스트 3개를 포함해 모두 통과했다. 환경 변수만 바꾼 재실행은 Gradle이 "입력이 같다"며 건너뛰므로 `./gradlew test --rerun-tasks`가 필요하다. H2에서는 보이지 않는 차이가 있다(14강: `delete`의 `@Transactional`을 지우면 PostgreSQL에서만 실패하는 테스트가 하나 더 있다). 그래서 중요한 동시성·트랜잭션 변경 뒤에는 운영과 같은 DB로 한 번 돌려 보는 것이 좋다. 이 방식은 CI에 넣지 않았다. 필요해지면 Testcontainers 도입을 검토한다.
+
 PR 리뷰를 반영하면서 테스트를 늘렸다(1차 27개 → 리뷰 반영 후 43개). 동시성 테스트는 "스레드 두 개의 순서를 어떻게 강제하나"라는 별도 기술이 필요해서 09강에서 따로 다룬다. 서비스를 직접 부르는 `PetTraitServiceTest`는 "HTTP 말고 다른 곳에서 이 서비스를 부르면?"이라는 질문에 답한다. 요청 DTO의 `@Size`는 컨트롤러를 거칠 때만 실행되므로, 엔티티와 서비스의 방어선은 이 경로로만 확인할 수 있다.
 
 2단계 08강의 "부품 검사 vs 시운전" 구분이 그대로 이어진다. 날짜 조합은 경우의 수가 많다. 이것을 전부 HTTP 요청으로 확인하면 느리고, 실패했을 때 원인이 어디인지(필터? 검증? 엔티티?) 찾기 어렵다. 그래서 **규칙은 엔티티에서**, **연결은 API에서** 확인한다.
