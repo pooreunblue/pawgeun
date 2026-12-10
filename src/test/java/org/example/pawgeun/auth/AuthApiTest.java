@@ -111,7 +111,17 @@ class AuthApiTest {
                 .andExpect(status().isCreated());
     }
 
-    /** 로그인 이메일의 널 문자는 검색 조건 파라미터로 PostgreSQL에 가서 500이 났다. */
+    /** 로그인 이메일의 널 문자는 검색 조건 파라미터로 PostgreSQL에 가서 500이 났다. 가입 이메일과 같은 입력(줄바꿈·C1 포함)으로 맞춘다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"a\\u0000b@test.com", "a\\nb@test.com", "a\\u0080b@test.com", "a\\u0085b@test.com", "a\\u009Fb@test.com"})
+    void 로그인_이메일의_제어_문자는_400이다(String bad) throws Exception {
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + bad + "\",\"password\":\"password1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(startsWith("email: ")));
+    }
+
     @Test
     void 로그인_이메일의_제어_문자는_400이다() throws Exception {
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
