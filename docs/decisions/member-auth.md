@@ -153,3 +153,9 @@ PR #8(반려동물) 리뷰 중, 반려동물 입력의 널 문자(`\u0000`)가 P
 - **`Member` 생성자의 이메일 검증(반영)**: 닉네임만 도메인에서 막고 이메일은 DTO에만 의존했다. DTO를 거치지 않는 경로(내부 호출, 이후 소셜 로그인)에서 NUL은 PostgreSQL 500, C1 문자는 로그인 불가 계정을 만든다. 닉네임과 같은 두 겹 방어(DTO + 도메인)로 맞췄고 `MemberTest`에 케이스를 추가했다.
 - **테스트 단언(반영)**: 가입 이메일 C1 테스트에 `message`가 `email: `로 시작하는지, 로그인 이메일 길이 테스트에 `code == INVALID_INPUT`을 추가해 엉뚱한 이유의 400을 걸러낸다.
 - **`LoginRequest.password`의 `@Size(max = 64)`(반영하지 않음)**: `BCryptPasswordEncoder.matches()`에 72·73·1,000·5,000,000자를 넣어 확인했다. 예외 없이 `false`가 나오고 시간도 약 70ms로 같다(BCrypt는 앞 72바이트만 읽는다). 500도 DoS 증폭도 없다. 붙이면 64자 초과가 401에서 400으로 갈라질 뿐 얻는 것이 없다. 요청 본문 크기는 서버의 요청 크기 제한이 다룰 문제다.
+
+### Gemini 3차 리뷰 판단 (PR #11)
+
+- **`Member` 생성자의 null·빈 값 방어와 이메일 정규화(반영하지 않음)**: `requireNoControlChars`가 null을 통과시키는 것은 설계대로다(반려동물의 선택 필드 `breed`도 같은 함수를 쓴다). 필수값 검사는 `requireText`·`requireNonNull`이 따로 맡는다. 현재 `Member`를 만드는 곳은 `MemberService.signUp` 하나이고, 그 앞에서 DTO의 `@NotBlank`와 `normalizeEmail`이 걸러 준다. 이메일 정규화는 가입과 로그인이 `MemberService.normalizeEmail`을 함께 써서 한 규칙을 공유하므로, `Member`에 따로 두면 규칙이 두 곳으로 갈라질 위험이 있다. 이번 PR 범위(제어 문자와 예외 분류)도 아니다.
+- **`MemberTest`의 `@ParameterizedTest` 전환(반영하지 않음)**: `.as(bad)`로 실패한 입력이 이미 드러나서 필수가 아니다.
+- **추후 재검토**: 소셜 로그인처럼 `MemberService.signUp`을 거치지 않는 `Member` 생성 경로가 생기면, `passwordHash`를 포함한 `Member` 필수값 검증(null·공백)과 이메일 정규화의 위치를 함께 설계한다.
