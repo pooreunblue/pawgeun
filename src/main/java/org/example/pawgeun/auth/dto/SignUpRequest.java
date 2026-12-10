@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.example.pawgeun.global.validation.DomainPreconditions;
 
 public record SignUpRequest(
         @NotBlank @Email @Size(max = 100)
@@ -16,6 +17,7 @@ public record SignUpRequest(
         String password,
 
         @NotBlank @Size(min = 2, max = 30)
+        @Pattern(regexp = DomainPreconditions.NO_CONTROL_CHARS, message = "닉네임에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")
         String nickname
 ) {
 }

@@ -10,6 +10,13 @@ import org.example.pawgeun.global.exception.ErrorCode;
  */
 public final class DomainPreconditions {
 
+    /**
+     * DTO @Pattern용 정규식: 제어 문자(Unicode Cc: 줄바꿈, 탭, 널, C1)가 없는 문자열. requireNoControlChars
+     * (Character.isISOControl)와 같은 범위다. 부정 문자 클래스라 줄바꿈과도 매치되어 (?s)가 필요 없다.
+     * 이름·품종·습관·종 코드·닉네임 등 한 줄짜리 입력이 함께 쓴다. 널 문자는 PostgreSQL이 저장하지 못한다.
+     */
+    public static final String NO_CONTROL_CHARS = "[^\\p{Cc}]*";
+
     private DomainPreconditions() {
     }
 

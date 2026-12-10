@@ -149,7 +149,7 @@ this.content = DomainPreconditions.requireMaxLength(
 | **`\p{Cc}` (선택)** | **Unicode 제어 문자 전체. 줄바꿈, 탭, 널, C1** | 이름에 쓸 이유가 없는 문자만 막는다 |
 | `\p{javaWhitespace}` 전부 | 일반 공백과 전각 공백까지 | "코코 두번째" 같은 이름이 막혀 과하다 |
 
-두 곳에서 같은 범위를 쓴다. DTO는 `@Pattern(regexp = Pet.NO_CONTROL_CHARS)`(`[^\p{Cc}]*`), 엔티티는 `DomainPreconditions.requireNoControlChars`(`Character.isISOControl`)다. 앞서 본 "두 검수원" 문제를 되풀이하지 않으려고, 정규식 상수를 `Pet`에 한 번만 두고 주석으로 엔티티 검사와 같은 범위임을 적었다. 부정 문자 클래스(`[^...]`)는 줄바꿈과도 매치되므로 `(?s)`가 필요 없다(03강).
+두 곳에서 같은 범위를 쓴다. DTO는 `@Pattern(regexp = DomainPreconditions.NO_CONTROL_CHARS)`(`[^\p{Cc}]*`), 엔티티는 `DomainPreconditions.requireNoControlChars`(`Character.isISOControl`)다. 앞서 본 "두 검수원" 문제를 되풀이하지 않으려고, 정규식 상수를 한 번만 두고(처음에는 `Pet`, 닉네임이 쓰게 되면서 `DomainPreconditions.NO_CONTROL_CHARS`로 옮겼다) 주석으로 엔티티 검사와 같은 범위임을 적었다. 부정 문자 클래스(`[^...]`)는 줄바꿈과도 매치되므로 `(?s)`가 필요 없다(03강).
 
 - 검사는 `strip()` **전의 원본**에 한다. 끝에 붙은 `"코코\n"`도 거절해서 DTO와 엔티티의 판단이 같다.
 - 응답 메시지에 입력값을 되돌려 넣지 않는다. 제어 문자가 응답이나 로그에 다시 섞이는 것을 막는다.
@@ -158,7 +158,7 @@ this.content = DomainPreconditions.requireMaxLength(
 
 ### 습관 내용도 막는다 (7회차 리뷰 반영)
 
-처음에는 "여러 줄이 정당할 수 있다"며 습관 내용을 열어 두었다. 그런데 **널 문자(`\u0000`)는 PostgreSQL 텍스트 컬럼에 저장할 수 없다.** 검증이 없을 때 `{"content":"\u0000"}`를 보내면 PostgreSQL 17에서 `ERROR: invalid byte sequence for encoding "UTF8": 0x00`이 나고 응답은 500이었다(H2는 통과해서 테스트로는 보이지 않는다. 이 오류는 PostgreSQL로 돌려 보고서야 확인했다). 그래서 이름과 같은 규칙(`Pet.NO_CONTROL_CHARS`와 `requireNoControlChars`)을 `PetTraitsRequest.Item.content`와 `PetTrait` 생성자에 적용했다.
+처음에는 "여러 줄이 정당할 수 있다"며 습관 내용을 열어 두었다. 그런데 **널 문자(`\u0000`)는 PostgreSQL 텍스트 컬럼에 저장할 수 없다.** 검증이 없을 때 `{"content":"\u0000"}`를 보내면 PostgreSQL 17에서 `ERROR: invalid byte sequence for encoding "UTF8": 0x00`이 나고 응답은 500이었다(H2는 통과해서 테스트로는 보이지 않는다. 이 오류는 PostgreSQL로 돌려 보고서야 확인했다). 그래서 이름과 같은 규칙(`DomainPreconditions.NO_CONTROL_CHARS`와 `requireNoControlChars`)을 `PetTraitsRequest.Item.content`와 `PetTrait` 생성자에 적용했다.
 
 여러 줄이 필요한 경우는 일단 막는다. **허용 범위를 넓히는 것은 기존 데이터를 깨지 않지만, 좁히는 것은 이미 저장된 값과 충돌한다.** 7단계에서 여러 줄이 정말 필요해지면 그때 `PetTrait`만 완화한다.
 
@@ -168,7 +168,7 @@ this.content = DomainPreconditions.requireMaxLength(
 
 7회차에 종 코드에는 길이 제한만 붙이고 제어 문자 검사를 빠뜨렸다. `strip()`은 공백만 지우므로 `"DOG\u0000"`은 `@NotBlank`와 `@Size`를 통과하고 `findByCode`의 검색 조건 파라미터로 PostgreSQL에 간다. PostgreSQL 17에서 `{"speciesCode":"DOG\u0000"}`는 검증 없이 `invalid byte sequence for encoding "UTF8": 0x00`과 500이었다(H2에서는 404 `SPECIES_NOT_FOUND`로 보여서 숨는다).
 
-고친 방법은 이름·품종·습관과 같은 두 겹이다. DTO `@Pattern(regexp = Pet.NO_CONTROL_CHARS)`가 요청 단계에서 400으로 막고, `Species.normalizeCode`가 `requireNoControlChars`를 먼저 부른다. 등록(조회)과 `Species` 생성자가 모두 `normalizeCode`를 거치므로 한 곳을 막으면 두 경로가 막힌다.
+고친 방법은 이름·품종·습관과 같은 두 겹이다. DTO `@Pattern(regexp = DomainPreconditions.NO_CONTROL_CHARS)`가 요청 단계에서 400으로 막고, `Species.normalizeCode`가 `requireNoControlChars`를 먼저 부른다. 등록(조회)과 `Species` 생성자가 모두 `normalizeCode`를 거치므로 한 곳을 막으면 두 경로가 막힌다.
 
 교훈: **규칙을 한 곳에 만들어도, 새 입력 필드에 붙이는 일은 사람이 한다.** 문자열을 받는 필드를 추가할 때마다 "제어 문자 검사가 붙었는가"를 점검 항목으로 삼는다. 2차의 사진 설명, 앨범 제목도 같다.
 
@@ -256,7 +256,7 @@ API 테스트의 `"\\u3000"`은 Java 문자열 안에 `\u3000`이라는 **여섯
 
 ## 직접 해 보기
 
-0. `Pet.NO_CONTROL_CHARS`를 `".*"`로 바꾸고 `PetApiTest.이름과_품종에_제어_문자가_있으면_...`를 돌려 보자. 메시지가 `"name: ..."`가 아니라 `"name에는 ..."` 모양으로 바뀌며 실패한다. 엔티티 검사가 대신 막았다는 증거다. 되돌리자.
+0. `DomainPreconditions.NO_CONTROL_CHARS`를 `".*"`로 바꾸고 `PetApiTest.이름과_품종에_제어_문자가_있으면_...`를 돌려 보자. 메시지가 `"name: ..."`가 아니라 `"name에는 ..."` 모양으로 바뀌며 실패한다. 엔티티 검사가 대신 막았다는 증거다. 되돌리자.
 
 1. `PetUpdateRequest`의 정규식을 예전 `(?s).*\\S.*`로 되돌리고 `PetApiTest.전각_공백만_있는_이름으로도_수정할_수_없다`를 돌려 보자. 그래도 통과한다. 왜 그런가? 응답 본문의 `message`는 어떻게 달라지는가? 되돌리자.
 2. 1번 상태에서 `Pet`의 `normalizeName`이 쓰는 `DomainPreconditions.requireText`도 예전 `name.strip()`으로 되돌려 보자. 이번에는 어떻게 되는가? 1차 구현이 정확히 이 상태였다. 되돌리자.

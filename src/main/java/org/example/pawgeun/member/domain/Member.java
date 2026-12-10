@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.example.pawgeun.global.entity.BaseTimeEntity;
+import org.example.pawgeun.global.validation.DomainPreconditions;
 
 @Getter
 @Entity
@@ -36,6 +37,7 @@ public class Member extends BaseTimeEntity {
     private Member(String email, String passwordHash, String nickname) {
         this.email = email;
         this.passwordHash = passwordHash;
-        this.nickname = nickname;
+        // 제어 문자 금지: DTO를 거치지 않는 경로에서도 지켜진다. 널 문자는 PostgreSQL이 저장하지 못한다.
+        this.nickname = DomainPreconditions.requireNoControlChars(nickname, "nickname");
     }
 }

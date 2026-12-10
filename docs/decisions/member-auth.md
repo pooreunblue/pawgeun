@@ -48,3 +48,95 @@ Flutter 모바일 앱이 호출할 REST API 서버에 회원 가입, 로그인, 
 - 데이터가 쌓이기 전: `ddl-auto=update`를 Flyway 마이그레이션으로 교체.
 - PostgreSQL 고유 기능 사용 시: Testcontainers 도입.
 - 소셜 로그인 도입 시: 회원 테이블에 제공자 정보 추가.
+
+## 회원가입 입력의 제어 문자와 가입 예외 분류 (fix/signup-nickname-validation)
+
+상태: 확정 (2026-12-10)
+
+### 문제 / 배경
+
+PR #8(반려동물) 리뷰 중, 반려동물 입력의 널 문자(`\u0000`)가 PostgreSQL에서 500이 되는 것을 이름·품종·습관·종 코드에서 차례로 고쳤다. 같은 종류의 구멍이 이 단계(2단계)에도 있는지 PostgreSQL 17로 확인했다. 확인한 것은 회원가입 `nickname`뿐이다.
+
+| 입력 | 결과 | 문제 |
+| --- | --- | --- |
+| 닉네임 `ab\u0000cd` | **409** | 400이어야 한다. 데이터 오류가 "이미 가입된 이메일입니다"로 응답된다 |
+| 닉네임 `ab\ncd` | **201, 가입됨** | 반려동물 이름에서는 막는 줄바꿈이 닉네임에는 들어간다 |
+
+널 문자가 409가 되는 원인은 `MemberService.signUp`의 예외 처리다.
+
+```java
+} catch (DataIntegrityViolationException e) {
+    // 동시 가입으로 existsByEmail 검사를 둘 다 통과한 경우
+    throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
+}
+```
+
+이 `catch`는 **모든** 데이터 무결성 예외를 "이메일 중복"으로 바꾼다. 의도는 유니크 제약 위반(동시 가입 경합) 하나인데, PostgreSQL의 `0x00` 오류(SQLState `22021`, "데이터 예외")도 같은 예외 타입으로 올라와 중복으로 둔갑한다. 실제 원인이 가려져서 앞으로 다른 제약(예: 길이 초과, NOT NULL)이 걸려도 "중복"으로 보인다.
+
+추가로 확인할 후보(구현 전에 PostgreSQL에서 재현해서 사실인 것만 고친다): 로그인 `email`은 `@NotBlank`뿐이라 `LoginRequest.email`의 널 문자가 `findByEmail`의 검색 조건 파라미터로 가서 500이 될 수 있다. 가입의 `email`은 `@Email`이 막을 가능성이 있으나 확인한다.
+
+### 검토한 대안
+
+닉네임 검증
+
+| 안 | 내용 | 평가 |
+| --- | --- | --- |
+| A | DTO `@Pattern`만 | `Member`를 DTO 밖에서 만드는 경로(테스트, 이후 소셜 로그인 가입 등)가 남는다 |
+| **B** | **DTO `@Pattern` + `Member` 생성자에서 `DomainPreconditions.requireNoControlChars`** | **채택. 반려동물 입력과 같은 두 겹 구조** |
+
+가입 예외 분류
+
+| 안 | 내용 | 평가 |
+| --- | --- | --- |
+| 현상 유지 | 모든 `DataIntegrityViolationException`을 409로 | 원인이 가려진다. 이번 널 문자 사례가 그 증거다 |
+| 가입 전에 모든 필드를 검증해 위반이 없게 한다 | DTO·엔티티 검증으로 길이·널 문자 등을 막는다 | 필요하지만 충분하지 않다. 검증이 못 막는 DB 오류가 언제든 생긴다 |
+| **유니크 위반일 때만 409, 나머지는 다시 던진다** | 예외의 원인 사슬에서 SQLState를 읽어 `23505`(unique_violation)이면 `EMAIL_DUPLICATED`, 아니면 그대로 던져 500과 오류 로그를 남긴다 | **채택. H2와 PostgreSQL 모두 `23505`를 쓴다. 예상 못 한 DB 오류가 "중복"으로 둔갑하지 않는다** |
+| 제약 이름으로 구분 | `uk_member_email` 같은 이름을 읽는다 | 제약 이름이 DB·Hibernate마다 다르고 지금은 자동 생성 이름이라 깨지기 쉽다 |
+
+상수 위치
+
+`Pet.NO_CONTROL_CHARS`가 `pet` 모듈에 있어서 `auth` 모듈의 DTO가 쓰려면 `pet.domain.Pet`을 import해야 한다. 모듈 의존이 거꾸로 가므로, 사용처가 둘 이상이 된 지금 `DomainPreconditions.NO_CONTROL_CHARS`(`global.validation`)로 옮긴다. PR #8 8회차 설계안에 "사용처가 늘면 옮긴다"고 적어 둔 항목이다.
+
+### 선택한 방법과 이유
+
+1. **상수 이동**: `Pet.NO_CONTROL_CHARS` → `DomainPreconditions.NO_CONTROL_CHARS`. `PetCreateRequest`, `PetUpdateRequest`, `PetTraitsRequest`와 `Pet`의 참조를 모두 바꾼다. 값(`[^\p{Cc}]*`)과 의미는 그대로다.
+2. **닉네임**: `SignUpRequest.nickname`에 `@Pattern(regexp = DomainPreconditions.NO_CONTROL_CHARS, message = "닉네임에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")`. `Member` 생성자에서 `DomainPreconditions.requireNoControlChars(nickname, "nickname")`.
+3. **가입 예외**: `signUp`의 `catch`에서 원인 사슬을 따라 `SQLException`의 SQLState가 `23505`일 때만 `EMAIL_DUPLICATED`로 바꾸고, 아니면 예외를 그대로 던진다. 판정 로직은 `MemberService` 안의 작은 private 메서드로 두고, 설명 주석에 "왜 SQLState인가"를 적는다.
+4. **구현 전 재현**: PostgreSQL 17에서 (a) 닉네임 널 문자 409, (b) 줄바꿈 가입, (c) 가입 `email`·로그인 `email`의 널 문자 결과를 먼저 확인한다. 사실로 확인된 것만 고친다. 로그인 `email`이 500이면 `LoginRequest.email`에 같은 `@Pattern`을 붙인다(가입 여부를 알려 주지 않도록 형식 오류는 400, 없는 계정과 틀린 비밀번호는 기존대로 `LOGIN_FAILED`).
+
+### 테스트 계획
+
+수정 전에 실패하는 것을 먼저 확인한다.
+
+- `AuthApiTest`: 닉네임에 `\u0000`, `\n`, `\t` → 400 `INVALID_INPUT`, 메시지가 `"nickname: ..."`, 가입된 회원 없음. 일반 공백·한글·이모지 닉네임은 가입된다.
+- 단위 테스트: `Member` 생성이 제어 문자 닉네임을 거부한다(DTO 우회 경로).
+- 가입 예외 분류: 이메일 중복이 여전히 409 `EMAIL_DUPLICATED`(동시 가입 경합 테스트가 이미 있으면 그대로 통과). 유니크 위반이 아닌 `DataIntegrityViolationException`은 409로 둔갑하지 않는다(서비스 단위 테스트에서 리포지토리를 대체해 `22021` SQLState 예외를 던져 확인).
+- 재현으로 사실이 확인되면 로그인 `email`의 널 문자 → 400.
+- 전체 테스트를 H2와 PostgreSQL 17에서 실행한다.
+
+### 강의 문서
+
+2단계 강의: 06강(DTO와 검증에 닉네임 제어 문자), 07강(예외 처리: `DataIntegrityViolationException`을 뭉뚱그려 409로 바꾸면 원인이 가려진다는 사례), 05강(동시 가입과 유니크 제약 부분에 "SQLState로 구분"), 08강(테스트). 3단계 10강과 의사결정 기록의 `Pet.NO_CONTROL_CHARS` 언급은 새 위치로 고친다.
+
+### 구현 중 달라진 점과 발견한 것
+
+- 설계안대로 구현했다. `Pet.NO_CONTROL_CHARS`는 `DomainPreconditions.NO_CONTROL_CHARS`로 옮기고 반려동물 DTO 세 곳과 `Pet`의 참조를 바꿨다.
+- **PostgreSQL 17 재현 결과(수정 전)**: 가입 닉네임 널 문자 → 409, 닉네임 줄바꿈 → 201, 가입 이메일 널 문자 → 400(`@Email`이 막음), **로그인 이메일 널 문자 → 500**. 마지막은 설계 당시 "후보"였는데 사실로 확인되어 `LoginRequest.email`에 `@Pattern`을 붙였다. 가입 이메일은 이미 막혀 있어 바꾸지 않았다.
+- 로그인 이메일은 형식 오류만 400이고, 없는 계정과 틀린 비밀번호는 기존대로 `LOGIN_FAILED`(401)다. 계정 존재 여부는 노출되지 않는다.
+- 테스트 9개를 추가했다: `AuthApiTest` 3, `MemberTest` 2, `MemberServiceSignUpTest` 3, `MemberUniqueViolationTest` 1. 수정 전에는 `AuthApiTest` 2개, `MemberServiceSignUpTest` 2개, `MemberTest` 1개가 실패했다(유니크 위반 → 409와 정상 닉네임 테스트는 회귀 확인용이라 수정 전에도 통과). `MemberUniqueViolationTest`는 "유니크 위반 원인 사슬에 SQLState `23505`가 있다"는 설계의 전제를 H2와 PostgreSQL에서 확인한다.
+- 강의 문서: 2단계 05강(SQLState 구분), 06강(닉네임·로그인 이메일 `@Pattern`), 07강(무결성 예외를 뭉뚱그리면 안 되는 이유), 08강("H2가 숨긴 것을 PostgreSQL이 드러냈다" 절), README. 3단계 10강의 상수 위치 설명도 고쳤다.
+
+### 검증
+
+- 전체 95개 테스트(PR #8 머지 시점 86개 + 9개)가 H2와 PostgreSQL 17 모두에서 통과했다.
+
+### 고려한 제약 사항
+
+- `DataIntegrityViolationException`을 구분하는 SQLState는 DB 표준(`23505`)이라 H2(`MODE=PostgreSQL`)와 PostgreSQL에서 같다. 다른 DB로 바뀌면 같은 값을 쓰는지 확인한다.
+- 닉네임의 앞뒤 공백을 떼지는 않는다(현재 동작 유지). 이 작업은 제어 문자와 예외 분류만 다룬다.
+- 기존 가입자 중 닉네임에 제어 문자가 이미 들어간 데이터가 있는지는 운영 데이터가 없는 개발 단계라 확인하지 않는다.
+
+### 추후 재검토가 필요하면 (선택)
+
+- 새 문자열 입력 필드를 추가할 때마다 제어 문자 검사를 점검 항목으로 둔다(소셜 로그인의 프로필 이름 등).
+- 닉네임 정책(앞뒤 공백, 금칙어, 중복 허용 여부)은 앱 화면이 정해질 때 정한다.

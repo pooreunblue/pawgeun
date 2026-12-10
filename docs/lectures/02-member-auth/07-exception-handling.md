@@ -105,7 +105,7 @@ return ... ErrorResponse.of(ErrorCode.INTERNAL_ERROR); // 응답에는 고정 �
 
 ## 7. 아직 안 한 것
 
-- `DataIntegrityViolationException`(DB 제약 위반): 동시 가입 경합은 `MemberService`에서 409로 변환한다(05강). 405/415/404도 전용 핸들러로 처리한다.
+- `DataIntegrityViolationException`(DB 제약 위반): 동시 가입 경합(SQLState `23505`)만 `MemberService`에서 409로 변환한다(05강). 나머지 무결성 오류는 "중복"으로 둔갑시키지 않고 그대로 던져 마지막 `Exception` 핸들러가 500과 로그로 처리한다. 뭉뚱그려 변환하면 원인이 가려진다. 405/415/404도 전용 핸들러로 처리한다.
 - 요청 추적 id, 오류 로그 알림: 운영 단계에서.
 
 ## 직접 해 보기

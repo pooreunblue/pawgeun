@@ -12,7 +12,7 @@
 | [05](05-jpa-entity-repository.md) | JPA 엔티티, Repository, 유니크 제약, 트랜잭션 | 객체↔표 통역사, 극장 좌석, 계좌 이체 | `Member`, `MemberRepository`, `MemberService` |
 | [06](06-dto-and-validation.md) | DTO, record, Bean Validation | 진료 기록 원본 vs 진단서, 신청서 기재 요령 | `SignUpRequest`, `MemberResponse` |
 | [07](07-exception-handling.md) | 예외 설계와 `@RestControllerAdvice` | 본사 고객센터 하나로 모으기 | `ErrorCode`, `GlobalExceptionHandler` |
-| [08](08-testing.md) | 단위 테스트와 통합 테스트, MockMvc | 부품 검사 vs 시운전 | `JwtProviderTest`, `AuthApiTest` |
+| [08](08-testing.md) | 단위 테스트와 통합 테스트, MockMvc | 부품 검사 vs 시운전 | `JwtProviderTest`, `AuthApiTest`, `MemberServiceSignUpTest` |
 
 요청 하나가 지나가는 길을 먼저 머리에 두고 읽으면 좋다.
 
