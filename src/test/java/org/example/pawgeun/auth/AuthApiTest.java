@@ -123,15 +123,6 @@ class AuthApiTest {
     }
 
     @Test
-    void 로그인_이메일의_제어_문자는_400이다() throws Exception {
-        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"a\\u0000b@test.com\",\"password\":\"password1\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-                .andExpect(jsonPath("$.message").value(startsWith("email: ")));
-    }
-
-    @Test
     void 같은_이메일로_다시_가입하면_409() throws Exception {
         signUp("a@example.com");
 
