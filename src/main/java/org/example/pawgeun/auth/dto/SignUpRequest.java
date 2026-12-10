@@ -7,7 +7,9 @@ import jakarta.validation.constraints.Size;
 import org.example.pawgeun.global.validation.DomainPreconditions;
 
 public record SignUpRequest(
+        // @Email은 C0·DEL만 막고 C1 제어 문자(U+0080~U+009F)는 통과시킨다. 로그인과 같은 규칙으로 맞춘다.
         @NotBlank @Email @Size(max = 100)
+        @Pattern(regexp = DomainPreconditions.NO_CONTROL_CHARS, message = "이메일에는 제어 문자를 쓸 수 없습니다.")
         String email,
 
         // BCrypt는 72바이트까지만 읽는다. 바이트=글자 수가 되도록 ASCII 출력 가능 문자만 허용한다.

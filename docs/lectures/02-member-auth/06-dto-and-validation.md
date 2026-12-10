@@ -50,13 +50,13 @@ Django의 serializer/form과 비슷한 자리지만, 모양 정의와 검증 규
 
 ```java
 public record SignUpRequest(
-    @NotBlank @Email @Size(max = 100) String email,                  // 필수, 이메일 모양, 100자 이내
+    @NotBlank @Email @Size(max = 100) @Pattern(...) String email,    // 필수, 이메일 모양, 100자 이내, 제어 문자 금지
     @NotBlank @Pattern(regexp = "...", message = "...") String password,  // 필수, 비밀번호 규칙
     @NotBlank @Size(min = 2, max = 30)
     @Pattern(regexp = DomainPreconditions.NO_CONTROL_CHARS) String nickname) { }   // 필수, 2~30자, 제어 문자 금지
 ```
 
-닉네임의 `@Pattern`은 줄바꿈·탭·널 문자 같은 **제어 문자**를 막는다(3단계 10강). 처음에는 길이만 봤고, 그 결과 PostgreSQL에서 널 문자가 들어간 닉네임이 "이미 가입된 이메일"(409)로 응답되고 줄바꿈이 든 닉네임은 그대로 가입됐다. `Member` 생성자도 같은 검사를 해서 DTO를 거치지 않는 경로를 막는다. 로그인 이메일에도 같은 `@Pattern`이 붙어 있다. 로그인은 입력으로 곧바로 DB를 조회하므로, 널 문자가 검색 조건으로 가면 PostgreSQL이 500을 냈다.
+닉네임의 `@Pattern`은 줄바꿈·탭·널 문자 같은 **제어 문자**를 막는다(3단계 10강). 처음에는 길이만 봤고, 그 결과 PostgreSQL에서 널 문자가 들어간 닉네임이 "이미 가입된 이메일"(409)로 응답되고 줄바꿈이 든 닉네임은 그대로 가입됐다. `Member` 생성자도 같은 검사를 해서 DTO를 거치지 않는 경로를 막는다. 가입 이메일과 로그인 이메일에도 같은 `@Pattern`이 붙어 있다. `@Email`은 NUL·줄바꿈 같은 C0 제어 문자는 막지만 C1 제어 문자(U+0080~U+009F)는 통과시켜서, 가입은 되는데 로그인만 400이 되는 계정이 생길 수 있었기 때문이다(PR #11 리뷰에서 발견). 로그인 이메일에는 가입과 같은 `@Size(max = 100)`도 있다. 로그인은 입력으로 곧바로 DB를 조회하므로, 널 문자가 검색 조건으로 가면 PostgreSQL이 500을 냈다.
 
 컨트롤러에서 `@Valid`를 붙이면 검증이 실행된다. `@Valid`는 "접수 직원님, 이 신청서 기재 요령대로 확인해 주세요"라는 표시다. 이게 없으면 어노테이션을 달아 놔도 아무도 확인하지 않는다.
 

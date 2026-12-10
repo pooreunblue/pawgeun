@@ -1,6 +1,8 @@
 package org.example.pawgeun.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.example.pawgeun.member.repository.MemberRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -67,16 +71,35 @@ class AuthApiTest {
     }
 
     /** 널 문자는 PostgreSQL이 저장하지 못해 예전에는 "이미 가입된 이메일"(409)로 둔갑했고, 줄바꿈은 그대로 가입됐다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ab\\u0000cd", "ab\\ncd", "ab\\tcd", "abcd\\n"})
+    void 닉네임의_제어_문자는_검증_단계에서_400으로_막는다(String bad) throws Exception {
+        mockMvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson("nick@test.com", "password1", bad)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(startsWith("nickname: ")));
+        assertThat(memberRepository.count()).isZero();
+    }
+
+    /** @Email은 C0와 DEL만 막고 C1(U+0080~U+009F)은 통과시켜, 가입은 되는데 로그인만 400이 되는 계정이 생겼다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"a\\u0080b@test.com", "a\\u0085b@test.com", "a\\u009Fb@test.com", "a\\u0000b@test.com"})
+    void 가입_이메일의_제어_문자는_C1까지_400으로_막는다(String bad) throws Exception {
+        mockMvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(signupJson(bad, "password1", "뭉치")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        assertThat(memberRepository.count()).isZero();
+    }
+
     @Test
-    void 닉네임의_제어_문자는_검증_단계에서_400으로_막는다() throws Exception {
-        for (String bad : new String[] {"ab\\u0000cd", "ab\\ncd", "ab\\tcd", "abcd\\n"}) {
-            mockMvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                            .content(signupJson("nick@test.com", "password1", bad)))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("nickname: ")));
-        }
-        org.assertj.core.api.Assertions.assertThat(memberRepository.count()).isZero();
+    void 로그인_이메일은_100자를_넘으면_400이다() throws Exception {
+        String longEmail = "a".repeat(95) + "@t.com";
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + longEmail + "\",\"password\":\"password1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(startsWith("email: ")));
     }
 
     @Test
@@ -93,7 +116,7 @@ class AuthApiTest {
                         .content("{\"email\":\"a\\u0000b@test.com\",\"password\":\"password1\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("email: ")));
+                .andExpect(jsonPath("$.message").value(startsWith("email: ")));
     }
 
     @Test
@@ -175,7 +198,7 @@ class AuthApiTest {
         String token = loginAfterSignUp();
         mockMvc.perform(post("/api/members/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isMethodNotAllowed())
-                .andExpect(header().string("Allow", org.hamcrest.Matchers.containsString("GET")))
+                .andExpect(header().string("Allow", containsString("GET")))
                 .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
     }
 

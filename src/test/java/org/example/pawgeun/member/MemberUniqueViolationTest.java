@@ -1,10 +1,12 @@
 package org.example.pawgeun.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.sql.SQLException;
 import org.example.pawgeun.member.domain.Member;
 import org.example.pawgeun.member.repository.MemberRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,7 @@ class MemberUniqueViolationTest {
     @Autowired MemberRepository memberRepository;
 
     @BeforeEach
+    @AfterEach
     void clean() {
         memberRepository.deleteAll();
     }
@@ -29,16 +32,18 @@ class MemberUniqueViolationTest {
     void 이메일_유니크_위반의_원인_사슬에는_SQLState_23505가_있다() {
         memberRepository.saveAndFlush(Member.builder().email("dup@test.com").passwordHash("h").nickname("뭉치").build());
 
-        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() ->
+        Throwable thrown = catchThrowable(() ->
                 memberRepository.saveAndFlush(Member.builder().email("dup@test.com").passwordHash("h").nickname("뭉치").build()));
 
         assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
-        String state = null;
-        for (Throwable t = thrown; t != null && state == null; t = t.getCause()) {
-            if (t instanceof SQLException sql) {
-                state = sql.getSQLState();
+        // MemberService.isUniqueViolation과 같게, 원인 사슬 전체에서 23505를 찾는다.
+        boolean has23505 = false;
+        for (Throwable t = thrown; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                has23505 = true;
+                break;
             }
         }
-        assertThat(state).isEqualTo("23505");
+        assertThat(has23505).isTrue();
     }
 }
