@@ -23,6 +23,7 @@ mkdir -p "$OUT_DIR"
 # Java/Spring 관련 핵심 소스·설정만 보고, 락 파일과 빌드 산출물은 제외한다.
 CODE_SPEC=(
   '*.java' '*.kt' '*.yml' '*.yaml' '*.properties' '*.sql' '*.xml' '*.gradle' '*.kts'
+  '*.sh' '*.py' # CI 스크립트도 리뷰한다(리뷰가 "스크립트를 볼 수 없어 확인 필요"라고 반복해서 추가)
   ':!gradle.lockfile' ':!**/gradle.lockfile' ':!gradle/wrapper/**' ':!gradlew' ':!gradlew.bat'
   ':!mvnw' ':!mvnw.cmd' ':!.mvn/**' ':!build/**' ':!target/**'
 )
