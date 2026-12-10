@@ -24,6 +24,8 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           # synchronize(푸시)일 때만 있다. opened에서는 비어 있다.
           BEFORE_SHA: ${{ github.event.before }}
+          # pull_request의 체크아웃(HEAD)은 PR과 base의 임시 머지 커밋이다. 증분 diff는 PR 헤드끼리 비교한다.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           OUT_DIR: review-context
         run: bash .github/scripts/build-review-context.sh
 

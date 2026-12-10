@@ -3,7 +3,9 @@
 #
 # 입력 환경 변수
 #   BASE_REF    PR의 base 브랜치 이름 (예: develop). origin/$BASE_REF가 있어야 한다.
-#   BEFORE_SHA  (선택) 이번 푸시 직전의 HEAD. synchronize 이벤트에서만 있다.
+#   BEFORE_SHA  (선택) 이번 푸시 직전의 PR 헤드. synchronize 이벤트에서만 있다.
+#   HEAD_SHA    (선택) 이번 푸시 뒤의 PR 헤드. 없으면 HEAD. pull_request 체크아웃의 HEAD는 PR과 base를
+#               합친 임시 머지 커밋이라, 증분 diff에 base 변경이 섞이지 않게 PR 헤드를 따로 받는다.
 #   OUT_DIR     (선택) 결과 폴더. 기본 ./review-context
 # 출력 파일 (OUT_DIR 아래)
 #   pr_diff.txt          PR 전체 diff (코드·설정 파일만)
@@ -15,6 +17,7 @@ set -euo pipefail
 : "${BASE_REF:?BASE_REF가 필요하다}"
 OUT_DIR="${OUT_DIR:-review-context}"
 BEFORE_SHA="${BEFORE_SHA:-}"
+HEAD_SHA="${HEAD_SHA:-HEAD}"
 mkdir -p "$OUT_DIR"
 
 # Java/Spring 관련 핵심 소스·설정만 보고, 락 파일과 빌드 산출물은 제외한다.
@@ -29,8 +32,10 @@ git diff "origin/${BASE_REF}...HEAD" -- "${CODE_SPEC[@]}" > "$OUT_DIR/pr_diff.tx
 
 # 2) 이번 푸시의 변경: 직전 커밋이 있고 실제로 존재할 때만. opened·강제 푸시로 사라진 경우는 빈 파일.
 : > "$OUT_DIR/push_diff.txt"
-if [[ -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-  git diff "$BEFORE_SHA" HEAD -- "${CODE_SPEC[@]}" > "$OUT_DIR/push_diff.txt" || : > "$OUT_DIR/push_diff.txt"
+if [[ -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]] \
+    && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null \
+    && git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+  git diff "$BEFORE_SHA" "$HEAD_SHA" -- "${CODE_SPEC[@]}" > "$OUT_DIR/push_diff.txt" || : > "$OUT_DIR/push_diff.txt"
 fi
 
 # 3) 판정 기록: 의사결정 기록은 회차가 뒤에 쌓이므로 파일마다 끝부분만 쓴다.
