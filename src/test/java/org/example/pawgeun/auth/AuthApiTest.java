@@ -89,7 +89,8 @@ class AuthApiTest {
         mockMvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON)
                         .content(signupJson(bad, "password1", "뭉치")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(startsWith("email: ")));
         assertThat(memberRepository.count()).isZero();
     }
 
@@ -99,6 +100,7 @@ class AuthApiTest {
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + longEmail + "\",\"password\":\"password1\"}"))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.message").value(startsWith("email: ")));
     }
 

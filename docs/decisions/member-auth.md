@@ -147,3 +147,9 @@ PR #8(반려동물) 리뷰 중, 반려동물 입력의 널 문자(`\u0000`)가 P
 - **로그인 이메일 `@Size(max = 100)`**: 가입 상한과 같다. 100자를 넘는 이메일은 가입할 수 없으므로 정상 사용자에게 영향이 없다.
 - **테스트 정리**: `MemberUniqueViolationTest`는 서비스와 같게 원인 사슬 전체에서 `23505`를 찾고, `@AfterEach`로도 비운다. 닉네임 제어 문자 테스트는 `@ParameterizedTest`로 바꿔 실패한 입력이 바로 보이게 했고, 전체 패키지 경로는 import로 정리했다.
 - **반영하지 않은 것**: `isUniqueViolation`의 `getNextException()` 탐색과 순환 방어. 현재는 `IDENTITY` 키와 단건 `saveAndFlush`라 `getCause()` 사슬에 `23505`가 있음을 테스트로 확인했고, 길이 2 이상의 순환 원인 사슬은 실제로 생기지 않는다. JDBC 배치 경로를 도입할 때 다시 본다. 500 로깅은 이미 `GlobalExceptionHandler.handleUnexpected`가 `log.error`로 스택 트레이스를 남긴다.
+
+### Gemini 2차 리뷰 반영 (PR #11)
+
+- **`Member` 생성자의 이메일 검증(반영)**: 닉네임만 도메인에서 막고 이메일은 DTO에만 의존했다. DTO를 거치지 않는 경로(내부 호출, 이후 소셜 로그인)에서 NUL은 PostgreSQL 500, C1 문자는 로그인 불가 계정을 만든다. 닉네임과 같은 두 겹 방어(DTO + 도메인)로 맞췄고 `MemberTest`에 케이스를 추가했다.
+- **테스트 단언(반영)**: 가입 이메일 C1 테스트에 `message`가 `email: `로 시작하는지, 로그인 이메일 길이 테스트에 `code == INVALID_INPUT`을 추가해 엉뚱한 이유의 400을 걸러낸다.
+- **`LoginRequest.password`의 `@Size(max = 64)`(반영하지 않음)**: `BCryptPasswordEncoder.matches()`에 72·73·1,000·5,000,000자를 넣어 확인했다. 예외 없이 `false`가 나오고 시간도 약 70ms로 같다(BCrypt는 앞 72바이트만 읽는다). 500도 DoS 증폭도 없다. 붙이면 64자 초과가 401에서 400으로 갈라질 뿐 얻는 것이 없다. 요청 본문 크기는 서버의 요청 크기 제한이 다룰 문제다.
