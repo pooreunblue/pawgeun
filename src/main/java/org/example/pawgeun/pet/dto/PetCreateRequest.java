@@ -15,6 +15,7 @@ public record PetCreateRequest(
 
         /** GET /api/species의 code. 예: "DOG" */
         @NotBlank @Size(max = Species.CODE_MAX_LENGTH)
+        @Pattern(regexp = Pet.NO_CONTROL_CHARS, message = "종 코드에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")
         String speciesCode,
 
         @Size(max = Pet.BREED_MAX_LENGTH)

@@ -376,6 +376,20 @@ class PetApiTest {
         assertThat(petRepository.count()).isZero();
     }
 
+    /** 널 문자가 검색 조건 파라미터로 PostgreSQL에 가면 500이 될 수 있다. 제어 문자는 요청 단계에서 막는다. */
+    @Test
+    void 종_코드의_제어_문자는_검증_단계에서_막는다() throws Exception {
+        String token = tokenOf("a@test.com");
+
+        for (String bad : new String[] {"DOG\\u0000", "DO\\nG", "DOG\\t"}) {
+            call(post("/api/pets"), token, "{\"name\":\"뭉치\",\"speciesCode\":\"" + bad + "\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value(startsWith("speciesCode: ")));
+        }
+        assertThat(petRepository.count()).isZero();
+    }
+
     // ---------- 습관·성격 ----------
 
     @Test

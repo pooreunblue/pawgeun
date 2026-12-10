@@ -164,6 +164,14 @@ this.content = DomainPreconditions.requireMaxLength(
 
 같은 회차에 종 코드(`speciesCode`)에도 길이 제한을 두었다. `Species.CODE_MAX_LENGTH`(20)를 컬럼 길이와 DTO의 `@Size`가 함께 쓴다. 이전에는 긴 코드를 보내면 404 `SPECIES_NOT_FOUND`였고, 지금은 검증 단계의 400이다.
 
+### 종 코드에서 한 번 더 나온 같은 구멍 (8회차 리뷰 반영)
+
+7회차에 종 코드에는 길이 제한만 붙이고 제어 문자 검사를 빠뜨렸다. `strip()`은 공백만 지우므로 `"DOG\u0000"`은 `@NotBlank`와 `@Size`를 통과하고 `findByCode`의 검색 조건 파라미터로 PostgreSQL에 간다. PostgreSQL 17에서 `{"speciesCode":"DOG\u0000"}`는 검증 없이 `invalid byte sequence for encoding "UTF8": 0x00`과 500이었다(H2에서는 404 `SPECIES_NOT_FOUND`로 보여서 숨는다).
+
+고친 방법은 이름·품종·습관과 같은 두 겹이다. DTO `@Pattern(regexp = Pet.NO_CONTROL_CHARS)`가 요청 단계에서 400으로 막고, `Species.normalizeCode`가 `requireNoControlChars`를 먼저 부른다. 등록(조회)과 `Species` 생성자가 모두 `normalizeCode`를 거치므로 한 곳을 막으면 두 경로가 막힌다.
+
+교훈: **규칙을 한 곳에 만들어도, 새 입력 필드에 붙이는 일은 사람이 한다.** 문자열을 받는 필드를 추가할 때마다 "제어 문자 검사가 붙었는가"를 점검 항목으로 삼는다. 2차의 사진 설명, 앨범 제목도 같다.
+
 ### 같이 고친 두 가지
 
 - `Pet`의 `today`가 null이면 `validateDates` 첫 줄의 `Objects.requireNonNull(today, "today")`가 `NullPointerException("today")`를 낸다. `today`는 서버가 넣는 값이라 회원·종과 같은 이유로 500이 맞다. 예전에는 `date.isAfter(null)`에서 원인 이름 없이 터졌다.

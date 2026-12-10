@@ -11,6 +11,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.example.pawgeun.global.entity.BaseTimeEntity;
+import org.example.pawgeun.global.validation.DomainPreconditions;
 
 /** 종(강아지, 고양이...). 기준 데이터라 사용자가 만들지 않고 SpeciesInitializer가 넣는다. */
 @Getter
@@ -44,6 +45,9 @@ public class Species extends BaseTimeEntity {
      * Locale.ROOT: 터키어 로케일에서 "i".toUpperCase()가 "İ"가 되는 것을 막는다.
      */
     public static String normalizeCode(String code) {
+        // 제어 문자 금지: strip()은 널 문자를 지우지 않고, 널 문자가 검색 조건 파라미터로 가면 PostgreSQL이 500을 낸다.
+        // 등록(조회)과 생성자가 모두 이 메서드를 거치므로 여기서 두 경로를 함께 막는다.
+        DomainPreconditions.requireNoControlChars(code, "speciesCode");
         return code == null ? null : code.strip().toUpperCase(Locale.ROOT);
     }
 }
