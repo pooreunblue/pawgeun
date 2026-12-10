@@ -159,3 +159,9 @@ PR #8(반려동물) 리뷰 중, 반려동물 입력의 널 문자(`\u0000`)가 P
 - **`Member` 생성자의 null·빈 값 방어와 이메일 정규화(반영하지 않음)**: `requireNoControlChars`가 null을 통과시키는 것은 설계대로다(반려동물의 선택 필드 `breed`도 같은 함수를 쓴다). 필수값 검사는 `requireText`·`requireNonNull`이 따로 맡는다. 현재 `Member`를 만드는 곳은 `MemberService.signUp` 하나이고, 그 앞에서 DTO의 `@NotBlank`와 `normalizeEmail`이 걸러 준다. 이메일 정규화는 가입과 로그인이 `MemberService.normalizeEmail`을 함께 써서 한 규칙을 공유하므로, `Member`에 따로 두면 규칙이 두 곳으로 갈라질 위험이 있다. 이번 PR 범위(제어 문자와 예외 분류)도 아니다.
 - **`MemberTest`의 `@ParameterizedTest` 전환(반영하지 않음)**: `.as(bad)`로 실패한 입력이 이미 드러나서 필수가 아니다.
 - **추후 재검토**: 소셜 로그인처럼 `MemberService.signUp`을 거치지 않는 `Member` 생성 경로가 생기면, `passwordHash`를 포함한 `Member` 필수값 검증(null·공백)과 이메일 정규화의 위치를 함께 설계한다.
+
+### Gemini 4차 리뷰 판단 (PR #11)
+
+- **회원 길이 상수 중앙화(반영하지 않음)**: 이메일 100자는 `SignUpRequest`와 `LoginRequest`에, 닉네임 2~30자는 `SignUpRequest`에 숫자로 적혀 있다. 한쪽만 바꾸면 어긋날 수 있다는 지적은 맞지만, 이번 PR의 목적(제어 문자와 예외 분류)과 다른 리팩터링이다. 값이 지금 일치하고 테스트가 있으므로 회원 도메인을 다시 손볼 때 `Member`에 `EMAIL_MAX_LENGTH` 등을 두고 DTO가 참조하게 한다.
+- **`deleteAll()` → `deleteAllInBatch()`(반영하지 않음)**: 데이터가 최대 1건이라 차이가 없고, `AuthApiTest`도 `deleteAll()`을 쓰므로 여기만 바꾸면 일관성이 깨진다.
+- **유니크 제약이 `email` 하나라는 전제(기록)**: 지금은 `23505`가 곧 이메일 중복이라 SQLState만 봐도 정확하다. 닉네임 중복 금지나 소셜 로그인(제공자+식별자 유니크)으로 `member`에 두 번째 유니크 제약이 생기면 다른 컬럼 충돌도 `EMAIL_DUPLICATED`로 응답된다. 그때 `@UniqueConstraint(name = "uk_member_email", ...)`처럼 제약 이름을 지정하고, 제약 이름으로 분기하도록 `isUniqueViolation`을 함께 설계한다.
