@@ -33,13 +33,6 @@ public class Pet extends BaseTimeEntity {
     public static final int NAME_MAX_LENGTH = 20;
     public static final int BREED_MAX_LENGTH = 30;
 
-    /**
-     * DTO @Pattern용 정규식: 제어 문자(Unicode Cc: 줄바꿈, 탭, 널, C1)가 없는 문자열. 엔티티의
-     * DomainPreconditions.requireNoControlChars(Character.isISOControl)와 같은 범위다.
-     * 부정 문자 클래스라 줄바꿈과도 매치되어 (?s)가 필요 없다.
-     */
-    public static final String NO_CONTROL_CHARS = "[^\\p{Cc}]*";
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

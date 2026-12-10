@@ -1,5 +1,6 @@
 package org.example.pawgeun.member.service;
 
+import java.sql.SQLException;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.example.pawgeun.global.exception.BusinessException;
@@ -38,9 +39,26 @@ public class MemberService {
             // saveAndFlush: 즉시 DB에 반영해야 유니크 제약 위반을 여기서 잡을 수 있다.
             return memberRepository.saveAndFlush(member);
         } catch (DataIntegrityViolationException e) {
-            // 동시 가입으로 existsByEmail 검사를 둘 다 통과한 경우
-            throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
+            // 동시 가입으로 existsByEmail 검사를 둘 다 통과한 경우만 "중복"이다.
+            // 다른 무결성 오류(예: PostgreSQL의 널 문자 오류)까지 중복으로 바꾸면 원인이 가려진다. 그대로 던져 500과 로그를 남긴다.
+            if (isUniqueViolation(e)) {
+                throw new BusinessException(ErrorCode.EMAIL_DUPLICATED);
+            }
+            throw e;
         }
+    }
+
+    /**
+     * 원인 사슬에 SQLState 23505(unique_violation)가 있는지 본다. 표준 코드라 H2와 PostgreSQL이 같다.
+     * 제약 이름은 DB와 Hibernate가 자동으로 짓는 값이라 구분 기준으로 삼기에 깨지기 쉽다.
+     */
+    private static boolean isUniqueViolation(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Member getById(Long id) {

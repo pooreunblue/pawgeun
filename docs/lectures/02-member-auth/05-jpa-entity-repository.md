@@ -117,6 +117,8 @@ memberRepository.saveAndFlush(member);
 
 최후의 방어선은 **좌석 자체**다. 이미 누가 앉은 의자에는 물리적으로 또 앉을 수 없다. DB의 **`UNIQUE` 제약**이 그 의자다. 두 번째 저장은 `DataIntegrityViolationException`으로 실패한다.
 
+**단, 모든 `DataIntegrityViolationException`을 "중복"으로 바꾸면 안 된다.** 이 예외는 유니크 위반뿐 아니라 NOT NULL·길이·데이터 형식 오류도 포함하는 큰 우산이다. 처음에는 `catch`가 전부 `EMAIL_DUPLICATED`(409)로 바꿨고, 그래서 PostgreSQL의 널 문자 오류도 "이미 가입된 이메일입니다"가 됐다. 지금은 원인 사슬의 `SQLException`에서 **SQLState `23505`(unique_violation)일 때만** 409로 바꾸고, 나머지는 그대로 던져 500과 오류 로그를 남긴다. 제약 이름(예: `uk_...`)은 DB와 Hibernate가 자동으로 짓는 값이라 기준으로 삼기 불안하지만, SQLState는 표준 코드라 H2와 PostgreSQL이 같다. 이 가정은 `MemberUniqueViolationTest`가 실제 DB로 확인한다.
+
 원칙: **중복 방지는 애플리케이션 검사만 믿지 말고 DB 제약으로 반드시 보장한다.** 앞의 `exists` 검사는 대부분의 경우에 친절한 메시지를 주기 위한 것이고, 진짜 보장은 DB가 한다.
 
 ### 왜 save가 아니라 saveAndFlush인가
