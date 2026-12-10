@@ -79,16 +79,16 @@ public class Pet extends BaseTimeEntity {
         this.species = Objects.requireNonNull(species, "species");
         this.name = normalizeName(name);
         this.breed = normalizeBreed(breed);
+        validateDates(birthDate, adoptedDate, passedDate, today);
         this.birthDate = birthDate;
         this.adoptedDate = adoptedDate;
         changePassedDate(passedDate);
-        validateDates(today);
     }
 
     /**
      * 부분 수정. null인 인자는 "보내지 않음 = 그대로 둠"이다.
      * 이별 날짜는 null로 지울 수 없으므로 clearPassedDate로 따로 받는다.
-     * 검증에 실패하면 예외가 나고, 트랜잭션이 롤백되어 바뀐 값은 DB에 반영되지 않는다.
+     * 검증에 실패하면 예외가 나고 객체는 하나도 바뀌지 않는다(새 값을 먼저 계산·검증한 뒤 대입). 롤백에 기대지 않는다.
      */
     public void update(String name, String breed, LocalDate birthDate, LocalDate adoptedDate,
                        LocalDate passedDate, boolean clearPassedDate, LocalDate today) {
@@ -96,24 +96,19 @@ public class Pet extends BaseTimeEntity {
             throw new BusinessException(ErrorCode.INVALID_INPUT,
                     "passedDate와 clearPassedDate는 함께 보낼 수 없습니다.");
         }
-        if (name != null) {
-            this.name = normalizeName(name);
-        }
-        if (breed != null) {
-            this.breed = normalizeBreed(breed); // 빈 문자열을 보내면 품종을 지운다
-        }
-        if (birthDate != null) {
-            this.birthDate = birthDate;
-        }
-        if (adoptedDate != null) {
-            this.adoptedDate = adoptedDate;
-        }
-        if (clearPassedDate) {
-            changePassedDate(null);
-        } else if (passedDate != null) {
-            changePassedDate(passedDate);
-        }
-        validateDates(today);
+        // 새 값을 먼저 계산하고 모든 검증을 마친 뒤에야 필드를 바꾼다. 검증에 실패한 객체가 반쯤 바뀐 채 남지 않는다.
+        String nextName = name != null ? normalizeName(name) : this.name;
+        String nextBreed = breed != null ? normalizeBreed(breed) : this.breed; // 빈 문자열을 보내면 품종을 지운다
+        LocalDate nextBirthDate = birthDate != null ? birthDate : this.birthDate;
+        LocalDate nextAdoptedDate = adoptedDate != null ? adoptedDate : this.adoptedDate;
+        LocalDate nextPassedDate = clearPassedDate ? null : (passedDate != null ? passedDate : this.passedDate);
+        validateDates(nextBirthDate, nextAdoptedDate, nextPassedDate, today);
+
+        this.name = nextName;
+        this.breed = nextBreed;
+        this.birthDate = nextBirthDate;
+        this.adoptedDate = nextAdoptedDate;
+        changePassedDate(nextPassedDate);
     }
 
     /** 이별 날짜와 상태를 한 번에 바꾸는 유일한 통로. 둘이 어긋날 수 없다. */
@@ -122,7 +117,8 @@ public class Pet extends BaseTimeEntity {
         this.status = passedDate == null ? PetStatus.TOGETHER : PetStatus.PASSED;
     }
 
-    private void validateDates(LocalDate today) {
+    private static void validateDates(LocalDate birthDate, LocalDate adoptedDate, LocalDate passedDate,
+                                      LocalDate today) {
         // today는 서버가 넣는 값이다. null이면 서버 버그이므로 400이 아니라 500과 원인 이름이 남게 한다.
         Objects.requireNonNull(today, "today");
         requireNotFuture(birthDate, "birthDate", today);

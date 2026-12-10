@@ -214,4 +214,27 @@ class PetTest {
         assertThatThrownBy(() -> pet.update("새이름", null, null, null, null, false, null))
                 .isInstanceOf(NullPointerException.class).hasMessage("today");
     }
+
+    @Test
+    void 수정이_검증에_실패하면_객체는_하나도_바뀌지_않는다() {
+        Pet pet = new Pet(OWNER, DOG, "뭉치", "진돗개", LocalDate.of(2020, 1, 1), LocalDate.of(2021, 1, 1), null, TODAY);
+
+        // 이름·품종은 정상이지만 날짜가 위반: 미래 생일 / 입양일이 생일보다 앞섬 / 이별일이 입양일보다 앞섬
+        assertThatThrownBy(() -> pet.update("새이름", "푸들", TODAY.plusDays(1), null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> pet.update("새이름", "푸들", null, LocalDate.of(2019, 1, 1), null, false, TODAY))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> pet.update("새이름", "푸들", null, null, LocalDate.of(2020, 6, 1), false, TODAY))
+                .isInstanceOf(BusinessException.class);
+        // 이름은 정상이고 품종이 위반: 이름도 바뀌면 안 된다
+        assertThatThrownBy(() -> pet.update("새이름", "나".repeat(31), null, null, null, false, TODAY))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(pet.getName()).isEqualTo("뭉치");
+        assertThat(pet.getBreed()).isEqualTo("진돗개");
+        assertThat(pet.getBirthDate()).isEqualTo(LocalDate.of(2020, 1, 1));
+        assertThat(pet.getAdoptedDate()).isEqualTo(LocalDate.of(2021, 1, 1));
+        assertThat(pet.getPassedDate()).isNull();
+        assertThat(pet.getStatus()).isEqualTo(PetStatus.TOGETHER);
+    }
 }

@@ -85,13 +85,14 @@ public record MemberDeletedEvent(Long memberId) {
 // MemberService.java
 @Transactional
 public void delete(Long id) {
-    Member member = getByIdForUpdate(id);                      // 회원 행을 잠그고 읽는다(15강)
+    Member member = memberRepository.findByIdForUpdate(id)    // 회원 행을 잠그고 읽는다(15강)
+            .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     eventPublisher.publishEvent(new MemberDeletedEvent(id));   // 먼저 알리고
     memberRepository.delete(member);                           // 그다음 지운다
 }
 ```
 
-`getByIdForUpdate`는 회원 행을 잠근다(`SELECT ... FOR UPDATE`). 같은 회원의 반려동물 등록이 탈퇴와 겹치지 않게 줄 세우기 위해서다. 처음에는 잠그지 않는 `getById`였다. 왜 바꿨는지는 12강(문제)과 15강(해법)에 있다.
+`findByIdForUpdate`는 회원 행을 잠근다(`SELECT ... FOR UPDATE`). 같은 회원의 반려동물 등록이 탈퇴와 겹치지 않게 줄 세우기 위해서다. 처음에는 잠그지 않는 `getById`였다. 왜 바꿨는지는 12강(문제)과 15강(해법)에 있다.
 
 "전출 신고를 받은 기관들이 정리를 끝낸 뒤, 주민등록을 말소한다." 리스너가 자식 데이터를 먼저 지워야 회원을 지울 때 외래키 위반이 없다.
 

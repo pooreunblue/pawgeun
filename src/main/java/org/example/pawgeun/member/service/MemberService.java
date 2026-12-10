@@ -53,7 +53,8 @@ public class MemberService {
      * 다른 모듈이 "이 회원이 탈퇴하는 도중이 아님"을 보장받아야 할 때 쓴다(반려동물 등록).
      * 탈퇴가 먼저 잠갔으면 탈퇴가 끝날 때까지 기다리고, 그사이 회원이 지워졌으면 MEMBER_NOT_FOUND다.
      * 트랜잭션 밖에서 부르면 잠금이 곧바로 풀려 의미가 없으므로 MANDATORY로 강제한다.
-     * (같은 클래스의 delete가 부를 때는 프록시를 거치지 않아 MANDATORY 검사가 생략된다. 14강)
+     * 이 클래스의 delete는 이 메서드를 부르지 않고 리포지토리를 직접 부른다. 같은 클래스 안의 호출은
+     * 프록시를 거치지 않아 MANDATORY 검사가 생략되므로, 검사가 있는 척하지 않으려는 것이다(14강).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Member getByIdForUpdate(Long id) {
@@ -70,7 +71,8 @@ public class MemberService {
      */
     @Transactional
     public void delete(Long id) {
-        Member member = getByIdForUpdate(id);
+        Member member = memberRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
         eventPublisher.publishEvent(new MemberDeletedEvent(id));
         memberRepository.delete(member);
     }

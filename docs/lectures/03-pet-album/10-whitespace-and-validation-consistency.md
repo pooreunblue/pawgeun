@@ -161,6 +161,10 @@ this.content = DomainPreconditions.requireMaxLength(
 - `Pet`의 `today`가 null이면 `validateDates` 첫 줄의 `Objects.requireNonNull(today, "today")`가 `NullPointerException("today")`를 낸다. `today`는 서버가 넣는 값이라 회원·종과 같은 이유로 500이 맞다. 예전에는 `date.isAfter(null)`에서 원인 이름 없이 터졌다.
 - `BusinessException(ErrorCode, String)`에 null·빈·공백 메시지가 오면 오류 코드의 기본 메시지를 쓴다. 응답 `{code, message}`의 `message`가 빈 채로 나가지 않게 하는 안전장치다.
 
+### 검증에 실패한 엔티티는 바뀌지 않는다 (5회차 리뷰 반영)
+
+불변식을 지키는 또 하나의 방법은 **실패했을 때 상태를 건드리지 않는 것**이다. `Pet.update`는 새 값을 지역 변수로 계산하고 날짜 검증까지 통과한 뒤에만 필드에 대입한다(03강). `PetTest.수정이_검증에_실패하면_객체는_하나도_바뀌지_않는다`가 이름·품종은 정상이고 날짜만 위반인 경우, 이름은 정상이고 품종이 위반인 경우에 객체가 호출 전 그대로임을 확인한다. 롤백은 DB를 지켜 줄 뿐 메모리의 객체는 지켜 주지 않는다.
+
 ### 왜 두 곳 모두 두나
 
 | | DTO 검증 | 엔티티 검사 |

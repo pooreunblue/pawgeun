@@ -85,32 +85,31 @@ public void update(String name, String breed, LocalDate birthDate, LocalDate ado
         throw new BusinessException(ErrorCode.INVALID_INPUT,
                 "passedDate와 clearPassedDate는 함께 보낼 수 없습니다.");
     }
-    if (name != null) {                                   // ② null이면 건너뛴다
-        this.name = normalizeName(name);                  //    보냈다면 비어 있으면 안 되고 길이도 확인 (10강)
-    }
-    if (breed != null) {
-        this.breed = normalizeBreed(breed);               // ③ 빈 문자열은 "지움"
-    }
+    // ② 새 값을 먼저 계산한다. null이면 "안 보냄"이라 현재 값을 그대로 쓴다
+    String nextName = name != null ? normalizeName(name) : this.name;   // 보냈다면 비어 있으면 안 되고 길이도 확인 (10강)
+    String nextBreed = breed != null ? normalizeBreed(breed) : this.breed; // ③ 빈 문자열은 "지움"
+    LocalDate nextBirthDate = birthDate != null ? birthDate : this.birthDate;
     ...
-    if (clearPassedDate) {
-        changePassedDate(null);
-    } else if (passedDate != null) {
-        changePassedDate(passedDate);
-    }
-    validateDates(today);                                 // ④ 바꾼 뒤의 전체 상태를 검사
+    LocalDate nextPassedDate = clearPassedDate ? null : (passedDate != null ? passedDate : this.passedDate);
+    validateDates(nextBirthDate, nextAdoptedDate, nextPassedDate, today);  // ④ 바뀐 뒤의 전체 상태를 검사
+
+    this.name = nextName;                                 // ⑤ 모두 통과한 뒤에야 한꺼번에 대입
+    ...
+    changePassedDate(nextPassedDate);
 }
 ```
 
 - **① 모순 거부**: "2026-01-10으로 바꾸고, 동시에 지워라"는 말이 안 된다. 어느 한쪽을 조용히 이기게 하지 않고 400으로 알려 준다.
 - **③ 품종은 빈 문자열로 지운다**: 글자 칸은 "빈 문자열"이라는 자연스러운 지움 표현이 있다. 날짜에는 그런 값이 없어서 플래그가 필요했다. 같은 문제라도 타입에 따라 답이 다르다.
-- **④ 바꾼 뒤에 검사한다**: 생일만 보냈어도 기존 입양일과 비교해야 한다. 요청에 담긴 값만 보면 이 오류를 놓친다. 그래서 엔티티가 **수정 후의 자기 상태 전체**를 검사한다(06강).
+- **④ 바뀐 뒤의 상태를 검사한다**: 생일만 보냈어도 기존 입양일과 비교해야 한다. 요청에 담긴 값만 보면 이 오류를 놓친다. 그래서 엔티티가 **수정 후에 되는 자기 상태 전체**(`next...` 값들)를 검사한다(06강).
+- **⑤ 검사가 끝난 뒤에 대입한다**: 처음에는 필드를 먼저 바꾸고 마지막에 검사했다. 5회차 리뷰 뒤에 순서를 뒤집었다.
 
 ### 실패하면 반쯤 바뀐 상태가 남지 않나?
 
-④에서 예외가 나면 이미 `this.name`은 바뀐 뒤다. 하지만 걱정할 필요가 없다. `BusinessException`은 `RuntimeException`이라 트랜잭션이 **롤백**되고, 메모리에서 바뀐 엔티티는 DB에 반영되지 않는다(2단계 05강의 계좌 이체). 테스트가 이것을 확인한다.
+예전 코드는 필드를 먼저 바꾸고 마지막에 검사해서, ④에서 예외가 나면 `this.name`이 이미 바뀐 채 남았다. 웹 요청에서는 `BusinessException`이 `RuntimeException`이라 트랜잭션이 **롤백**되고 객체도 버려져서 DB에는 반영되지 않았다(2단계 05강의 계좌 이체). 그러나 롤백에 기대는 보호는 엔티티를 단위 테스트에서 직접 쓰거나, 예외를 잡고 계속하는 호출자에게는 통하지 않는다. 엔티티가 스스로 지켜야 하는 불변식(10강)에 맞지 않아서, 지금은 **새 값을 지역 변수에 계산하고 검증을 모두 통과한 뒤에만 대입한다.** 검증에 실패한 객체는 호출 전과 같다. 테스트가 이것을 확인한다.
 
 ```java
-// PetApiTest.java
+// PetApiTest.java: DB 쪽 확인 (엔티티 객체 쪽 확인은 PetTest.수정이_검증에_실패하면_객체는_하나도_바뀌지_않는다)
 @Test
 void 검증에_실패한_수정은_DB에_반영되지_않는다() {
     // 이름은 정상이지만 이별 날짜가 생일보다 앞선다 → 요청 전체가 실패해야 한다

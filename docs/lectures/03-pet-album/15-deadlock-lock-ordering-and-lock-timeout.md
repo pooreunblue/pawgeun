@@ -140,13 +140,14 @@ public Member getByIdForUpdate(Long id) {
 
 @Transactional
 public void delete(Long id) {
-    Member member = getByIdForUpdate(id);                     // ① 회원
+    Member member = memberRepository.findByIdForUpdate(id)    // ① 회원
+            .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     eventPublisher.publishEvent(new MemberDeletedEvent(id));  // ② 반려동물 → ③ 습관 (리스너)
     memberRepository.delete(member);
 }
 ```
 
-`getByIdForUpdate`의 `MANDATORY`는 `getOwnedPetForUpdate`와 같은 이유다(09강 4절). 트랜잭션 밖에서 잠그면 잠금이 곧바로 풀린다. `PetService.register`(다른 빈)가 부를 때는 프록시를 거쳐 검사되고, 같은 클래스의 `delete`가 부를 때는 검사되지 않는다(14강).
+`getByIdForUpdate`의 `MANDATORY`는 `getOwnedPetForUpdate`와 같은 이유다(09강 4절). 트랜잭션 밖에서 잠그면 잠금이 곧바로 풀린다. `PetService.register`(다른 빈)가 부를 때는 프록시를 거쳐 검사된다. `MemberService.delete`는 같은 클래스 안이라 검사되지 않는 호출이 될 것이므로 이 메서드를 부르지 않고 리포지토리를 직접 부른다(14강).
 
 ```java
 // PetService.register
