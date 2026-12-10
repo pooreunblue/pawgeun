@@ -346,6 +346,36 @@ class PetApiTest {
         assertThat(petTraitRepository.count()).isZero();
     }
 
+    /** 널 문자는 PostgreSQL 텍스트 컬럼에 저장할 수 없어 검증이 없으면 500이 난다. */
+    @Test
+    void 습관_내용의_제어_문자는_검증_단계에서_막고_기존_습관은_그대로다() throws Exception {
+        String token = tokenOf("a@test.com");
+        long petId = registerPet(token, "뭉치");
+        call(put("/api/pets/" + petId + "/traits"), token,
+                "{\"traits\":[{\"category\":\"HABIT\",\"content\":\"코골이\"}]}")
+                .andExpect(status().isOk());
+
+        for (String bad : new String[] {"\\u0000", "줄\\n바꿈", "탭\\t", "끝\\n"}) {
+            call(put("/api/pets/" + petId + "/traits"), token,
+                    "{\"traits\":[{\"category\":\"HABIT\",\"content\":\"" + bad + "\"}]}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value(startsWith("traits[0].content: ")));
+        }
+        assertThat(petTraitRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void 종_코드가_너무_길면_404가_아니라_검증_단계의_400이다() throws Exception {
+        String token = tokenOf("a@test.com");
+
+        call(post("/api/pets"), token, "{\"name\":\"뭉치\",\"speciesCode\":\"" + "D".repeat(21) + "\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(startsWith("speciesCode: ")));
+        assertThat(petRepository.count()).isZero();
+    }
+
     // ---------- 습관·성격 ----------
 
     @Test

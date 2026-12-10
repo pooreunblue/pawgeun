@@ -3,8 +3,10 @@ package org.example.pawgeun.pet.dto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import org.example.pawgeun.pet.domain.Pet;
 import org.example.pawgeun.pet.domain.PetTrait;
 import org.example.pawgeun.pet.domain.TraitCategory;
 
@@ -23,6 +25,7 @@ public record PetTraitsRequest(
             TraitCategory category,
 
             @NotBlank @Size(max = PetTrait.MAX_CONTENT_LENGTH)
+            @Pattern(regexp = Pet.NO_CONTROL_CHARS, message = "내용에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.")
             String content
     ) {
     }

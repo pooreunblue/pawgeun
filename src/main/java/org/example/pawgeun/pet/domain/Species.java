@@ -19,12 +19,15 @@ import org.example.pawgeun.global.entity.BaseTimeEntity;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Species extends BaseTimeEntity {
 
+    /** 컬럼 길이와 요청 DTO의 @Size가 함께 쓴다. 한쪽만 바꿔서 어긋날 수 없다. */
+    public static final int CODE_MAX_LENGTH = 20;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     /** 클라이언트가 쓰는 고정 식별자. DB id는 환경마다 다를 수 있어 외부에 쓰지 않는다. */
-    @Column(nullable = false, unique = true, length = 20)
+    @Column(nullable = false, unique = true, length = CODE_MAX_LENGTH)
     private String code;
 
     @Column(nullable = false, length = 30)

@@ -67,6 +67,20 @@ class PetTest {
     }
 
     @Test
+    void 습관_내용에_제어_문자가_있으면_거부하고_중간_공백은_허용한다() {
+        Pet pet = pet(null, null, null);
+
+        for (String bad : new String[] {"코골이\n", "코\t골이", "a\u0000b", "a\u0085b"}) {
+            assertThatThrownBy(() -> new PetTrait(pet, TraitCategory.HABIT, bad))
+                    .as(bad)
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("content에는 줄바꿈이나 제어 문자를 쓸 수 없습니다.");
+        }
+        assertThat(new PetTrait(pet, TraitCategory.HABIT, "코를 골며 잔다 \uD83D\uDC36").getContent())
+                .isEqualTo("코를 골며 잔다 \uD83D\uDC36");
+    }
+
+    @Test
     void 이름_품종_습관_내용은_경계값까지_허용하고_넘으면_거부한다() {
         Pet pet = pet(null, null, null);
 

@@ -153,8 +153,16 @@ this.content = DomainPreconditions.requireMaxLength(
 
 - 검사는 `strip()` **전의 원본**에 한다. 끝에 붙은 `"코코\n"`도 거절해서 DTO와 엔티티의 판단이 같다.
 - 응답 메시지에 입력값을 되돌려 넣지 않는다. 제어 문자가 응답이나 로그에 다시 섞이는 것을 막는다.
-- 습관 내용(`PetTrait.content`)은 아직 막지 않는다. 여러 줄이 정당할 수 있어 7단계 프롬프트 설계 때 정한다.
+- 습관 내용(`PetTrait.content`)은 4회차에는 막지 않았지만 7회차에 같은 규칙을 적용했다(아래 "습관 내용도 막는다").
 - 5절 함정 5번의 제로폭 문자(`U+200B`)는 `Cc`가 아니라 여전히 통과한다.
+
+### 습관 내용도 막는다 (7회차 리뷰 반영)
+
+처음에는 "여러 줄이 정당할 수 있다"며 습관 내용을 열어 두었다. 그런데 **널 문자(`\u0000`)는 PostgreSQL 텍스트 컬럼에 저장할 수 없다.** 검증이 없을 때 `{"content":"\u0000"}`를 보내면 PostgreSQL 17에서 `ERROR: invalid byte sequence for encoding "UTF8": 0x00`이 나고 응답은 500이었다(H2는 통과해서 테스트로는 보이지 않는다. 이 오류는 PostgreSQL로 돌려 보고서야 확인했다). 그래서 이름과 같은 규칙(`Pet.NO_CONTROL_CHARS`와 `requireNoControlChars`)을 `PetTraitsRequest.Item.content`와 `PetTrait` 생성자에 적용했다.
+
+여러 줄이 필요한 경우는 일단 막는다. **허용 범위를 넓히는 것은 기존 데이터를 깨지 않지만, 좁히는 것은 이미 저장된 값과 충돌한다.** 7단계에서 여러 줄이 정말 필요해지면 그때 `PetTrait`만 완화한다.
+
+같은 회차에 종 코드(`speciesCode`)에도 길이 제한을 두었다. `Species.CODE_MAX_LENGTH`(20)를 컬럼 길이와 DTO의 `@Size`가 함께 쓴다. 이전에는 긴 코드를 보내면 404 `SPECIES_NOT_FOUND`였고, 지금은 검증 단계의 400이다.
 
 ### 같이 고친 두 가지
 
